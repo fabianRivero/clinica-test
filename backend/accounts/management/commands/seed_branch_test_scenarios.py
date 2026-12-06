@@ -328,6 +328,14 @@ class Command(BaseCommand):
             PagoRealizado.objects.create(
                 cuota=cuota,
                 monto_pagado=amount,
+                # ``PagoRealizado.clean`` requires ``monto_virtual ==
+                # monto_pagado`` for VIRTUAL payments (the default method),
+                # so the breakdown has to be explicit. Without it the seed
+                # dies with "monto_virtual debe ser igual a monto_pagado
+                # para pagos virtuales" and the whole local DB reset fails.
+                metodo_pago=PagoRealizado.MetodoPago.VIRTUAL,
+                monto_virtual=amount,
+                monto_fisico=Decimal("0"),
                 comprobante_url="seed_branch_test_pago.pdf",
                 estado_verificacion=PagoRealizado.EstadoVerificacion.APROBADO,
                 verificado=True,
