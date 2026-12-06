@@ -154,6 +154,19 @@ the verification-link code path.
   frontend under test ran on 5175 with the API proxied to the Django dev
   server on 8010.
 
+## Extra: fix del seed local (commit `43aba48`)
+
+`backend/scripts/reset_test_db_local.sh` fallaba en `seed_branch_test_scenarios`
+con `ValidationError: {'monto_virtual': ['monto_virtual debe ser igual a
+monto_pagado para pagos virtuales.']}`: el comando creaba el `PagoRealizado`
+sin el desglose de montos que `PagoRealizado.clean()` exige. Como el reset
+aborta ahí, el entorno local se quedaba **sin operaciones ni citas** y no
+había nada con qué probar la feature.
+
+El commit declara `metodo_pago` / `monto_virtual` / `monto_fisico`
+explícitamente. Verificado: el reset completa y carga 6 operaciones con sus
+citas; `accounts/` mantiene los mismos 2 fallos preexistentes.
+
 ## Not verified
 
 - The link was exercised end-to-end through the browser against the real
