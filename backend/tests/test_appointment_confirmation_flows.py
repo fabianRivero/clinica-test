@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.test import Client, TestCase
 from django.utils import timezone
@@ -16,11 +16,11 @@ class AppointmentConfirmationFlowTests(TestCase):
         self.rol_cliente = Rol.objects.create(rol="CLIENTE")
         self.rol_admin = Rol.objects.create(rol="ADMIN_PRINCIPAL")
         self.sucursal = Sucursal.objects.create(nombre="Centro", activa=True)
-        tipo_servicio = TipoServicio.objects.create(tipo="Consulta", activa=True)
+        tipo_servicio = TipoServicio.objects.create(tipo="Consulta", activo=True)
         servicio = ServicioConfig.objects.create(
             tipo_servicio=tipo_servicio,
             precio_base=100,
-            activa=True,
+            activo=True,
         )
 
         self.client_user = Usuario.objects.create_user(
@@ -32,6 +32,7 @@ class AppointmentConfirmationFlowTests(TestCase):
         self.cliente = Cliente.objects.create(
             usuario=self.client_user,
             sucursal_origen=self.sucursal,
+            fecha_nacimiento=date(1990, 1, 1),
         )
         self.operacion = Operacion.objects.create(
             paciente=self.cliente,
@@ -205,7 +206,7 @@ class AppointmentConfirmationFlowTests(TestCase):
         second_service = ServicioConfig.objects.create(
             tipo_servicio=tipo_servicio,
             precio_base=200,
-            activa=True,
+            activo=True,
         )
         second_operation = Operacion.objects.create(
             paciente=self.cliente,

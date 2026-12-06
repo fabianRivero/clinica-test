@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import date
 
 from django.test import TestCase
 
@@ -8,6 +9,7 @@ from catalogs.models import (
     CirugiaEstetica,
     ImplanteInjerto,
     ProcEstetico,
+    ProcEsteticosTipo,
     ServicioConfig,
     Sucursal,
     TipoServicio,
@@ -43,20 +45,24 @@ class MedicalPrefillTests(TestCase):
             usuario=usuario,
             ci="1234567",
             telefono="70000000",
+            fecha_nacimiento=date(1990, 1, 1),
         )
 
-        self.proc = ProcEstetico.objects.create(proceso="Depilacion", activa=True)
-        tipo_servicio = TipoServicio.objects.create(tipo="Tratamiento", activa=True)
+        self.tipo_proc = ProcEsteticosTipo.objects.create(tipo="Laser", activo=True)
+        self.proc = ProcEstetico.objects.create(
+            proceso="Depilacion", tipo_p_estetico=self.tipo_proc, activo=True
+        )
+        tipo_servicio = TipoServicio.objects.create(tipo="Tratamiento", activo=True)
         self.servicio = ServicioConfig.objects.create(
             tipo_servicio=tipo_servicio,
             proc_estetico=self.proc,
             precio_base=Decimal("100.00"),
-            activa=True,
+            activo=True,
         )
 
-        self.antecedente = AntecedenteMedico.objects.create(nombre="Diabetes", activa=True)
-        self.implante = ImplanteInjerto.objects.create(nombre="Protesis", activa=True)
-        self.cirugia = CirugiaEstetica.objects.create(nombre="Rinoplastia", activa=True)
+        self.antecedente = AntecedenteMedico.objects.create(nombre="Diabetes", activo=True)
+        self.implante = ImplanteInjerto.objects.create(nombre="Protesis", activo=True)
+        self.cirugia = CirugiaEstetica.objects.create(nombre="Rinoplastia", activo=True)
 
     def _create_operacion(self, estado):
         return Operacion.objects.create(

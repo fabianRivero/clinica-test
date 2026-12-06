@@ -1,4 +1,5 @@
 import json
+from datetime import date
 
 from django.test import Client, TestCase
 
@@ -25,7 +26,9 @@ class ProfileUpdateSerializetionTests(TestCase):
             telefono="70000000",
             sucursal=self.sucursal,
         )
-        Cliente.objects.create(usuario=user, telefono="70000000")
+        Cliente.objects.create(
+            usuario=user, telefono="70000000", fecha_nacimiento=date(1990, 1, 1)
+        )
 
         client = Client()
         client.login(username="test.user", password="password123")

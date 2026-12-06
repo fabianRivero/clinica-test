@@ -6,7 +6,13 @@ from django.utils import timezone
 
 from accounts.models import Rol, Usuario
 from billing.models import CuotaPlanPago, PagoRealizado
-from catalogs.models import ProcEstetico, ServicioConfig, Sucursal, TipoServicio
+from catalogs.models import (
+    ProcEstetico,
+    ProcEsteticosTipo,
+    ServicioConfig,
+    Sucursal,
+    TipoServicio,
+)
 from customers.models import Cliente
 from operations.models import Operacion
 
@@ -25,13 +31,16 @@ class QuotaStatusRulesTests(TestCase):
         self.client = Client()
         self.client.login(username="admin.test", password="password123")
 
-        self.tipo = TipoServicio.objects.create(tipo="Tratamiento", activa=True)
-        self.proc = ProcEstetico.objects.create(proceso="Limpieza", activa=True)
+        self.tipo = TipoServicio.objects.create(tipo="Tratamiento", activo=True)
+        self.tipo_proc = ProcEsteticosTipo.objects.create(tipo="Laser", activo=True)
+        self.proc = ProcEstetico.objects.create(
+            proceso="Limpieza", tipo_p_estetico=self.tipo_proc, activo=True
+        )
         self.service = ServicioConfig.objects.create(
             tipo_servicio=self.tipo,
             proc_estetico=self.proc,
             precio_base=Decimal("120.00"),
-            activa=True,
+            activo=True,
         )
 
         self.user = Usuario.objects.create_user(username="paciente.test", password="password123")
@@ -44,7 +53,6 @@ class QuotaStatusRulesTests(TestCase):
         self.operation = Operacion.objects.create(
             paciente=self.customer,
             servicio_config=self.service,
-            sucursal=self.branch,
             precio_total=Decimal("240.00"),
             cuotas_totales=2,
             sesiones_totales=1,

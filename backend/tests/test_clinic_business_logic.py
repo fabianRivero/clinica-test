@@ -3,7 +3,7 @@ from django.urls import reverse
 from django.utils import timezone
 from accounts.models import Usuario, Rol
 from catalogs.models import (
-    Sucursal, ServicioConfig, ProcEstetico, TipoServicio, 
+    Sucursal, ServicioConfig, ProcEstetico, ProcEsteticosTipo, TipoServicio,
     TipoPiel, GradoDeshidratacion, GrosorPiel
 )
 from customers.models import Prospecto, Cliente, ProspectoConversionBorrador
@@ -23,14 +23,17 @@ class ClinicBusinessTests(TestCase):
         self.suc_sur = Sucursal.objects.create(nombre="Sur", activa=True)
 
         # Catálogos básicos para validaciones
-        self.tipo_piel = TipoPiel.objects.create(nombre="Seca", activa=True)
-        self.grado_desh = GradoDeshidratacion.objects.create(nombre="Leve", activa=True)
-        self.grosor_piel = GrosorPiel.objects.create(nombre="Fino", activa=True)
+        self.tipo_piel = TipoPiel.objects.create(nombre="Seca", activo=True)
+        self.grado_desh = GradoDeshidratacion.objects.create(nombre="Leve", activo=True)
+        self.grosor_piel = GrosorPiel.objects.create(nombre="Fino", activo=True)
         
-        self.tipo_serv = TipoServicio.objects.create(tipo="Tratamiento", activa=True)
-        self.proc = ProcEstetico.objects.create(proceso="Depilacion", activa=True)
+        self.tipo_serv = TipoServicio.objects.create(tipo="Tratamiento", activo=True)
+        self.tipo_proc = ProcEsteticosTipo.objects.create(tipo="Laser", activo=True)
+        self.proc = ProcEstetico.objects.create(
+            proceso="Depilacion", tipo_p_estetico=self.tipo_proc, activo=True
+        )
         self.serv_config = ServicioConfig.objects.create(
-            tipo_servicio=self.tipo_serv, proc_estetico=self.proc, precio_base=Decimal("100.00"), activa=True
+            tipo_servicio=self.tipo_serv, proc_estetico=self.proc, precio_base=Decimal("100.00"), activo=True
         )
 
         # Usuarios

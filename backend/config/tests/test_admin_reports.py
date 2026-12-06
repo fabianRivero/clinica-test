@@ -131,6 +131,13 @@ class AdminReportEndpointSetupMixin:
         return PagoRealizado.objects.create(
             cuota=cuota,
             monto_pagado=monto,
+            # ``PagoRealizado.clean`` derives the amount rules from
+            # ``metodo_pago`` (default VIRTUAL): a virtual payment MUST
+            # declare ``monto_virtual == monto_pagado`` and
+            # ``monto_fisico == 0``. The breakdown has to be explicit.
+            metodo_pago=PagoRealizado.MetodoPago.VIRTUAL,
+            monto_virtual=monto,
+            monto_fisico=Decimal("0"),
             comprobante_url=comprobante,
             estado_verificacion=PagoRealizado.EstadoVerificacion.PENDIENTE,
         )
@@ -335,6 +342,11 @@ class AdminReportClientsTests(AdminReportEndpointSetupMixin, TestCase):
                 ci=f"9{i:04d}",
                 fecha_nacimiento=date(1990, 1, 1),
                 estado_cliente=Cliente.Estado.ACTIVO,
+                # ``cliente_codigo`` is auto-assigned in ``Cliente.save()``,
+                # and ``bulk_create`` bypasses ``save()`` — so the code has
+                # to be set explicitly here, otherwise every row lands with
+                # "" and trips the unique constraint.
+                cliente_codigo=f"CLI-T{i:05d}",
             )
             for i, usuario in enumerate(usuarios)
         ]
@@ -508,6 +520,8 @@ class AdminReportIncomeTests(AdminReportEndpointSetupMixin, TestCase):
                 ci=f"5{i:04d}",
                 fecha_nacimiento=date(1990, 1, 1),
                 estado_cliente=Cliente.Estado.ACTIVO,
+                # Auto-assigned in save(); bulk_create bypasses it.
+                cliente_codigo=f"CLI-P{i:05d}",
             )
             for i, usuario in enumerate(usuarios)
         ]
@@ -651,10 +665,22 @@ class AdminReportIncomeScenarioTests(AdminReportEndpointSetupMixin, TestCase):
         self.assertIn("invoiceUrl", row)
         self.assertIn("invoiceName", row)
         # The fixture in ``_create_payment`` attaches a dummy PDF; the
-        # endpoint must surface its URL so Excel can link to it without
+        # endpoint must surface its path so Excel can link to it without
         # the backend claiming to embed the file.
+        #
+        # Contract (cloud-storage-migration): ``invoiceUrl`` is the
+        # bucket-relative path under ``comprobantes_pagos/`` — NOT an
+        # absolute URL. The frontend resolves it through the signed-URL
+        # endpoint. Asserting "/" or "http" here was the pre-migration
+        # contract; ``config/tests/test_signed_url_endpoint.py``
+        # (``test_admin_report_income_returns_relative_invoice_path``)
+        # pins the current one.
         self.assertTrue(row["invoiceUrl"])
-        self.assertTrue(row["invoiceUrl"].startswith("/") or row["invoiceUrl"].startswith("http"))
+        self.assertTrue(row["invoiceUrl"].startswith("comprobantes_pagos/"))
+        self.assertFalse(
+            row["invoiceUrl"].startswith("http://")
+            or row["invoiceUrl"].startswith("https://")
+        )
         self.assertTrue(row["invoiceName"].endswith(".pdf"))
 
     def test_branch_isolation_excludes_other_branch_payments(self):
