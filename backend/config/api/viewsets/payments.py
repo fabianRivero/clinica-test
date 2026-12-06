@@ -203,65 +203,18 @@ class PagosViewSet(viewsets.ViewSet):
         if not config:
             config = ConfiguracionPagoQR(sucursal=branch)
 
-        storage_provider = os.getenv("STORAGE_PROVIDER", "local")
-
         try:
             if qr_file:
-                if storage_provider in ("supabase", "s3"):
-                    from django.utils.timezone import now
-                    import requests
-
-                    date_path = now().strftime("%Y/%m")
-                    # Strip any existing path from the uploaded filename
-                    # (browsers may send full paths like "pagos_qr/2026/06/file.webp")
-                    safe_filename = os.path.basename(qr_file.name.replace(" ", "_"))
-                    # Full path for Supabase (includes upload_to prefix)
-                    supabase_path = f"pagos_qr/{date_path}/{safe_filename}"
-
-                    if storage_provider == "supabase":
-                        supabase_url = os.getenv("SUPABASE_URL")
-                        supabase_key = os.getenv("SUPABASE_KEY")
-                        bucket = os.getenv("SUPABASE_BUCKET")
-                        upload_url = f"{supabase_url}/storage/v1/object/{bucket}/{supabase_path}"
-                        headers = {
-                            "Authorization": f"Bearer {supabase_key}",
-                            "Content-Type": qr_file.content_type,
-                        }
-                        qr_file.open()
-                        response = requests.put(
-                            upload_url,
-                            headers=headers,
-                            data=qr_file.read(),
-                            timeout=30,
-                        )
-                        qr_file.close()
-                        if response.status_code not in (200, 201):
-                            logger.error(f"[QR-UPDATE] Supabase error: {response.status_code} {response.text}")
-                            raise Exception(f"Supabase upload failed: {response.status_code}")
-                    else:  # s3
-                        import boto3
-                        from botocore.config import Config
-                        client = boto3.client(
-                            "s3",
-                            endpoint_url=os.getenv("AWS_S3_ENDPOINT_URL"),
-                            aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID"),
-                            aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY"),
-                            region_name=os.getenv("AWS_S3_REGION_NAME", "us-east-1"),
-                            config=Config(signature_version="s3v4"),
-                        )
-                        client.put_object(
-                            Bucket=os.getenv("AWS_STORAGE_BUCKET_NAME"),
-                            Key=supabase_path,
-                            Body=qr_file.read(),
-                            ContentType=qr_file.content_type,
-                        )
-
-                    # For cloud storage: save only the filename to DB (Django adds upload_to prefix)
-                    # This avoids double-prefix duplication
-                    from django.core.files.base import ContentFile
-                    config.imagen_qr.save(safe_filename, ContentFile(b""), save=False)
-                else:
-                    config.imagen_qr = qr_file
+                # Strip any existing path segments (including Windows backslashes)
+                # and delegate the upload to Django's configured STORAGES backend
+                # (FileSystemStorage in local dev, Boto3Storage /
+                # LazyLocalFallbackStorage when STORAGE_PROVIDER=s3).
+                safe_filename = os.path.basename(
+                    qr_file.name.replace("\\", "/")
+                ).replace(" ", "_") or "qr"
+                if hasattr(qr_file, "seek"):
+                    qr_file.seek(0)
+                config.imagen_qr.save(safe_filename, qr_file, save=False)
 
             if instructions:
                 config.instrucciones = instructions

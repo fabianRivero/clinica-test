@@ -21,3 +21,7 @@ Pillow>=10.0,<14
 # prod.
 celery>=5.3,<6
 kombu>=5.3,<6
+# Redis client – required by Django's built-in RedisCache backend
+# (django.core.cache.backends.redis.RedisCache) and by the Redis
+# Celery broker in production.
+redis>=5.0,<6
