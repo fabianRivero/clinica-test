@@ -477,6 +477,9 @@ def _appointment_item(cita, appointment_index=None, total_appointments=None, req
         "canMarkPendingBiometric": cita.estado == CitaMedica.Estado.PROGRAMADA,
         "canConfirmBiometric": (not settings.BIOMETRIC_SUSPENDED) and cita.estado == CitaMedica.Estado.REALIZADA_PENDIENTE_VERIFICACION,
         "canCancelFromVerification": cita.estado == CitaMedica.Estado.REALIZADA_PENDIENTE_VERIFICACION,
+        # El admin puede generar un link de un solo uso para que el cliente
+        # confirme o rechace la verificacion desde su telefono.
+        "canGenerateVerificationLink": cita.estado == CitaMedica.Estado.REALIZADA_PENDIENTE_VERIFICACION,
         "biometricMockTemplate": "" if settings.BIOMETRIC_SUSPENDED else getattr(cita.operacion.paciente, "huella_biometrica", None).template_biometrico
         if hasattr(cita.operacion.paciente, "huella_biometrica")
         and cita.operacion.paciente.huella_biometrica.activo

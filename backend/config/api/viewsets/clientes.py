@@ -238,6 +238,7 @@ def _free_client_appointment_item(appointment, request=None):
         "canMarkPendingBiometric": False,
         "canConfirmBiometric": False,
         "canCancelFromVerification": False,
+        "canGenerateVerificationLink": False,
         "biometricMockTemplate": "",
         "isFreeMedicalAppointment": True,
         "branchId": appointment.sucursal_id,

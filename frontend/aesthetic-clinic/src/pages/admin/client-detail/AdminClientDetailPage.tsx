@@ -18,6 +18,7 @@ import { ClientProfileModal } from './ClientProfileModal'
 import { ReservationModal } from '../components/ReservationModal'
 import { BiometricVerifyCaptureModal } from './BiometricVerifyCaptureModal'
 import { CerrarCitaModal, type CerrarCitaPayload } from '../components/CerrarCitaModal'
+import { VerificationLinkModal } from '../components/VerificationLinkModal'
 
 const BIOMETRIC_SUSPENDED_NOTICE =
   'Verificacion por huella temporalmente suspendida. Usa la confirmacion manual para finalizar las citas pendientes.'
@@ -134,6 +135,8 @@ export function AdminClientDetailPage() {
   const [rescheduleModalOpen, setRescheduleModalOpen] = useState(false)
   const [selectedSession, setSelectedSession] = useState<any>(null)
   const [closingAppointmentId, setClosingAppointmentId] = useState<number | null>(null)
+  // Cita whose verification-link modal is open (null = closed).
+  const [verificationLinkCitaId, setVerificationLinkCitaId] = useState<number | null>(null)
   // Tracks which session's real-time panel is open in the comparison modal.
   const [realTimeOpenSessionId, setRealTimeOpenSessionId] = useState<number | null>(null)
   // Photo lightbox: opens when the admin clicks "Ver foto antes/despues"
@@ -379,6 +382,16 @@ export function AdminClientDetailPage() {
                         Cancelar
                       </button>
                     ) : null}
+                    {session.canGenerateVerificationLink ? (
+                      <button
+                        className="button button--ghost button--compact"
+                        type="button"
+                        data-testid={`generar-link-verificacion-sesion-${session.rawId}`}
+                        onClick={() => setVerificationLinkCitaId(session.rawId)}
+                      >
+                        Generar link de verificación
+                      </button>
+                    ) : null}
                     {['Programada', 'No asistio'].includes(session.status) ? (
                       <button
                         className="button button--ghost button--compact"
@@ -593,6 +606,19 @@ export function AdminClientDetailPage() {
           setClosingAppointmentId(null)
           reload()
         }}
+      />
+
+      <VerificationLinkModal
+        isOpen={verificationLinkCitaId !== null}
+        onClose={() => setVerificationLinkCitaId(null)}
+        appointmentId={verificationLinkCitaId}
+        appointmentLabel={
+          verificationLinkCitaId !== null
+            ? (data?.sessions?.find(
+                (s: any) => s.rawId === verificationLinkCitaId,
+              )?.dateTime ?? `#${verificationLinkCitaId}`)
+            : undefined
+        }
       />
 
       {realTimeOpenSessionId !== null ? (

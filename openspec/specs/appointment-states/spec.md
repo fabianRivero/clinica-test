@@ -157,3 +157,76 @@ The system MUST expose `POST /api/admin/citas/:id/cancelar-verificacion/` which 
 | Concurrent modification (appointment state changed between load and cancel) | 400 response, stale data warning |
 | Network error on cancel API call | Error notification displayed, no data reload |
 | Appointment not found (deleted between load and cancel) | 404 response, data reload shows appointment removed |
+---
+
+### Requirement: Verification link channel
+
+The system SHALL provide an asynchronous verification channel for appointments
+in `REALIZADA_PENDIENTE_VERIFICACION`: a single-use link that an administrator
+generates, copies and hands to the client (WhatsApp, SMS, email).
+
+The opaque token in the link SHALL be the only credential required. The link
+SHALL expire, SHALL be usable at most once, and SHALL be revoked when a new
+link is generated for the same appointment or when the appointment leaves the
+`REALIZADA_PENDIENTE_VERIFICACION` state.
+
+The client SHALL be able to approve the appointment (moving it to
+`CONFIRMADA` with `metodo_confirmacion = ENLACE`) or reject the verification
+(the appointment stays in `REALIZADA_PENDIENTE_VERIFICACION`). Either way the
+link SHALL stop being actionable.
+
+The public payload SHALL expose only the client first name, the appointment
+date/time, the procedure and the branch. It SHALL NOT expose appointment
+notes, photos, payments or medical records.
+
+#### Scenario: Admin generates the link
+
+- GIVEN an appointment in `REALIZADA_PENDIENTE_VERIFICACION`
+- WHEN the admin POSTs to `/api/admin/citas/:id/enlace-verificacion/`
+- THEN the response status SHALL be `200`
+- AND the response SHALL contain `enlace.path` and `enlace.url`
+- AND `enlace.estado` SHALL be `PENDIENTE`.
+
+#### Scenario: Admin generates the link for an appointment that is not pending
+
+- GIVEN an appointment in `PROGRAMADA` or `CONFIRMADA`
+- WHEN the admin POSTs to `/api/admin/citas/:id/enlace-verificacion/`
+- THEN the response status SHALL be `409`
+- AND no link SHALL be created.
+
+#### Scenario: Admin regenerates the link
+
+- GIVEN an appointment with a `PENDIENTE` link
+- WHEN the admin POSTs to `/api/admin/citas/:id/enlace-verificacion/` again
+- THEN the previous link SHALL be in state `REVOCADO`
+- AND a new link SHALL be in state `PENDIENTE`.
+
+#### Scenario: Client approves the appointment through the link
+
+- GIVEN a `PENDIENTE` link for an appointment in `REALIZADA_PENDIENTE_VERIFICACION`
+- WHEN the client POSTs to `/api/public/verificacion/:token/aprobar/`
+- THEN the response status SHALL be `200`
+- AND the appointment estado SHALL be `CONFIRMADA`
+- AND `metodo_confirmacion` SHALL be `ENLACE`
+- AND an `EventoConfirmacionCita` with `metodo = ENLACE` SHALL be recorded.
+
+#### Scenario: Client rejects the verification through the link
+
+- GIVEN a `PENDIENTE` link for an appointment in `REALIZADA_PENDIENTE_VERIFICACION`
+- WHEN the client POSTs to `/api/public/verificacion/:token/rechazar/`
+- THEN the response status SHALL be `200`
+- AND the appointment estado SHALL remain `REALIZADA_PENDIENTE_VERIFICACION`
+- AND NO `EventoConfirmacionCita` SHALL be recorded.
+
+#### Scenario: Link is single use
+
+- GIVEN a link the client already approved
+- WHEN the client POSTs to `/api/public/verificacion/:token/rechazar/`
+- THEN the response status SHALL be `409`
+- AND the appointment estado SHALL remain `CONFIRMADA`.
+
+#### Scenario: Unknown token
+
+- GIVEN a token that does not exist
+- WHEN the client GETs `/api/public/verificacion/:token/`
+- THEN the response status SHALL be `404`.

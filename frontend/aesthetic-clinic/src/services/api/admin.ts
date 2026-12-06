@@ -21,6 +21,7 @@ import type {
   AdminUserRecoveryDetail,
   AdminUserRecoveryResetResponse,
   AdminUserRecoverySearchResponse,
+  AdminVerificationLinkResponse,
   BackupListResponse,
   CancelAdminProspectMedicalAppointmentResponse,
   CatalogsResponse,
@@ -427,6 +428,28 @@ export function markAdminAppointmentPendingBiometric(appointmentId: number) {
 export function cancelAdminAppointmentVerification(appointmentId: number) {
   return requestJsonWithBody<{ detail: string }>(
     `/api/admin/citas/${appointmentId}/cancelar-verificacion/`,
+    {},
+  )
+}
+
+/**
+ * Inspect the current verification link of an appointment WITHOUT creating
+ * one. `GET /api/admin/citas/<id>/enlace-verificacion/`.
+ */
+export function getAdminVerificationLink(appointmentId: number) {
+  return requestJson<AdminVerificationLinkResponse>(
+    `/api/admin/citas/${appointmentId}/enlace-verificacion/`,
+  )
+}
+
+/**
+ * Generate a single-use verification link for an appointment in
+ * `REALIZADA_PENDIENTE_VERIFICACION`. The previous live link of the same
+ * appointment is revoked. `POST /api/admin/citas/<id>/enlace-verificacion/`.
+ */
+export function createAdminVerificationLink(appointmentId: number) {
+  return requestJsonWithBody<AdminVerificationLinkResponse>(
+    `/api/admin/citas/${appointmentId}/enlace-verificacion/`,
     {},
   )
 }

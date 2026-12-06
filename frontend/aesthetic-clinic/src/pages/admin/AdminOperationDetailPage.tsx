@@ -13,6 +13,7 @@ import { useNotifications } from '../../providers/NotificationProvider'
 import { useBranchContext } from '../../providers/BranchProvider'
 import { ReservationModal } from './components/ReservationModal'
 import { CerrarCitaModal, type CerrarCitaPayload } from './components/CerrarCitaModal'
+import { VerificationLinkModal } from './components/VerificationLinkModal'
 import { OperationClosureConfirmModal, deriveOperationClosurePreconditions } from './components/OperationClosureConfirmModal'
 import { OperationReactivateConfirmModal } from './components/OperationReactivateConfirmModal'
 import { OperationObservationsSection } from './components/OperationObservationsSection'
@@ -88,6 +89,10 @@ export function AdminOperationDetailPage() {
   const [appointmentActionId, setAppointmentActionId] = useState<number | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [closingAppointmentId, setClosingAppointmentId] = useState<number | null>(null)
+  // Cita whose verification-link modal is open. null = closed. The modal
+  // lets the admin generate the single-use link the client opens from
+  // their phone to approve or reject the pending verification.
+  const [verificationLinkCitaId, setVerificationLinkCitaId] = useState<number | null>(null)
   // Tracks which cita's "Datos reales al cierre" panel is open so the
   // admin can compare planning vs real close data side by side. Only one
   // panel is open at a time.
@@ -1331,6 +1336,12 @@ const handleSaveSessions = async () => {
                     const isRevertible =
                       canMutateOperation &&
                       normalized === 'realizada pendiente de verificación'
+                    // Verificación por enlace: el admin genera un link de un
+                    // solo uso y se lo manda al cliente para que confirme o
+                    // rechace la verificación desde su teléfono.
+                    const canSendVerificationLink =
+                      canMutateOperation &&
+                      normalized === 'realizada pendiente de verificación'
                     // "Cobrar cita" puede aparecer junto a cualquiera de
                     // las acciones de lifecycle de arriba, siempre que
                     // `precio > 0` y el estado no sea terminal. Si la
@@ -1345,6 +1356,7 @@ const handleSaveSessions = async () => {
                       !isCloseable &&
                       !isMarkPending &&
                       !isRevertible &&
+                      !canSendVerificationLink &&
                       !canCobrar
                     ) {
                       return null
@@ -1450,6 +1462,16 @@ const handleSaveSessions = async () => {
                             {appointmentActionId === appointment.rawId
                               ? 'Revirtiendo...'
                               : 'Cancelar verificación'}
+                          </button>
+                        ) : null}
+                        {canSendVerificationLink ? (
+                          <button
+                            className="button button--ghost button--compact"
+                            type="button"
+                            data-testid={`generar-link-verificacion-operation-${appointment.rawId}`}
+                            onClick={() => setVerificationLinkCitaId(appointment.rawId)}
+                          >
+                            Generar link de verificación
                           </button>
                         ) : null}
                       </div>
@@ -1892,6 +1914,19 @@ const handleSaveSessions = async () => {
           setClosingAppointmentId(null)
           reload()
         }}
+      />
+
+      <VerificationLinkModal
+        isOpen={verificationLinkCitaId !== null}
+        onClose={() => setVerificationLinkCitaId(null)}
+        appointmentId={verificationLinkCitaId}
+        appointmentLabel={
+          verificationLinkCitaId !== null
+            ? (data.operation.appointments.find(
+                (apt) => apt.rawId === verificationLinkCitaId,
+              )?.dateTime ?? `#${verificationLinkCitaId}`)
+            : undefined
+        }
       />
 
       {realTimeOpenCitaId !== null ? (

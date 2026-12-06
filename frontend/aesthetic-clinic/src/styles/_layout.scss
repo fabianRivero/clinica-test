@@ -652,6 +652,38 @@
   padding: clamp(1rem, 2vw, 2rem);
 }
 
+// Public verification page (/verificacion/:token). Single centred column —
+// the client opens it on a phone, so it must not look like the two-panel
+// auth shell.
+.verification-shell {
+  grid-template-columns: minmax(0, 1fr) !important;
+  justify-items: center;
+  align-items: center;
+  padding: clamp(1rem, 2vw, 2rem);
+}
+
+.verification-shell__card {
+  width: min(100%, 520px);
+  display: grid;
+  gap: var(--spacing-5);
+}
+
+.verification-shell__body {
+  display: grid;
+  gap: var(--spacing-4);
+}
+
+.verification-shell__actions {
+  display: grid;
+  gap: var(--spacing-3);
+}
+
+.verification-shell__outcome {
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
 .tablet-shell__card {
   width: min(100%, 860px);
   min-height: min(86vh, 760px);

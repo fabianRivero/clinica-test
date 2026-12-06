@@ -11,6 +11,10 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/admin/", include("config.api_urls")),
     path("api/client/", include("config.client_api_urls")),
+    # Public, unauthenticated surface for the client verification link.
+    # The opaque token in the URL IS the credential (single use, expiring);
+    # see openspec/changes/verificacion-cliente-por-enlace.
+    path("api/public/", include("config.public_api_urls")),
     path("api/auth/", include("config.auth_urls")),
     path("api/tickets/", include("config.ticket_urls")),
     path("api/notifications/", include("config.notification_urls")),

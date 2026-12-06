@@ -65,6 +65,12 @@ from operations.models import (
 )
 from clinical.models import FichaCampo, FichaSeccion
 from operations.scheduling import mark_expired_programmed_appointments_as_no_show
+from operations.verification_links import (
+    crear_enlace,
+    enlace_mas_reciente,
+    revocar_enlaces_pendientes,
+    serializar_enlace,
+)
 from config.api_helpers import (
     admin_principal_required,
     admin_required,
@@ -4248,6 +4254,12 @@ def admin_cancel_appointment(request, appointment_id):
     appointment.verif_biometria = False
     appointment.save()
 
+    # The appointment is gone: a verification link that was already handed
+    # to the client must not be able to act on it.
+    revocar_enlaces_pendientes(
+        appointment, motivo="La cita fue cancelada por la clinica."
+    )
+
     client_user = appointment.operacion.paciente.usuario
     procedimiento = procedure_name(appointment.operacion)
     fecha_cita = appointment.fecha_hora.strftime('%d/%m/%Y')
@@ -4841,6 +4853,12 @@ def admin_cancel_appointment_verification(request, appointment_id):
     appointment.verif_biometria = False
     appointment.save(update_fields=["estado", "verif_biometria", "updated_at"])
 
+    # The appointment is no longer pending verification: a link that was
+    # already handed to the client must not be able to approve it.
+    revocar_enlaces_pendientes(
+        appointment, motivo="La verificacion fue cancelada por la clinica."
+    )
+
     return json_response({
         "detail": "La verificacion fue cancelada. La cita volvio a estado Programada.",
         "appointment": {
@@ -4852,6 +4870,61 @@ def admin_cancel_appointment_verification(request, appointment_id):
             "status": appointment.get_estado_display(),
         },
     })
+
+
+@require_http_methods(["GET", "POST"])
+@admin_required
+@transaction.atomic
+def admin_appointment_verification_link(request, appointment_id):
+    """``/api/admin/citas/<int:appointment_id>/enlace-verificacion/``
+
+    * ``GET`` returns the most recent verification link of the appointment
+      WITHOUT creating one. ``enlace`` is ``null`` when the appointment
+      never had a link.
+    * ``POST`` creates a single-use verification link for an appointment
+      that is in ``REALIZADA_PENDIENTE_VERIFICACION``. The previous live
+      link of the same appointment is revoked, so only the newest one works.
+
+    The response carries both a relative ``path`` and an absolute ``url``.
+    The frontend composes the link the admin copies from the relative path
+    plus the origin it is running on, so the link always points at the
+    right deployment.
+    """
+    appointment = (
+        CitaMedica.objects.select_related("operacion__paciente__usuario", "sucursal")
+        .filter(pk=appointment_id)
+        .first()
+    )
+    if not appointment:
+        return json_response({"detail": "No encontramos la cita solicitada."}, status=404)
+
+    if request.method == "GET":
+        enlace = enlace_mas_reciente(appointment)
+        return json_response({
+            "detail": "Link de verificacion consultado.",
+            "enlace": serializar_enlace(enlace),
+        })
+
+    if appointment.estado != CitaMedica.Estado.REALIZADA_PENDIENTE_VERIFICACION:
+        return json_response(
+            {
+                "detail": (
+                    "Solo se puede generar el link de verificacion cuando la cita "
+                    "esta pendiente de verificacion."
+                ),
+                "estado": appointment.estado,
+            },
+            status=409,
+        )
+
+    enlace = crear_enlace(appointment, request.user)
+
+    return json_response(
+        {
+            "detail": "Link de verificacion generado. Compartelo con el cliente.",
+            "enlace": serializar_enlace(enlace),
+        }
+    )
 
 
 @require_POST
@@ -8575,7 +8648,8 @@ def _especialista_mis_cita_item(cita):
     )
     # Drop admin-only action flags the specialist does not need.
     for key in ("canManage", "canMarkPendingBiometric", "canConfirmBiometric",
-                "canCancelFromVerification", "biometricMockTemplate"):
+                "canCancelFromVerification", "canGenerateVerificationLink",
+                "biometricMockTemplate"):
         base.pop(key, None)
     return base
 

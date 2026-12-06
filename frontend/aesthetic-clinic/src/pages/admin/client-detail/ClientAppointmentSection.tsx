@@ -5,6 +5,7 @@ import { StatusBadge } from '../../../components/admin/StatusBadge'
 import { DataState } from '../../../components/admin/DataState'
 import { SectionCard } from '../../../components/admin/SectionCard'
 import { AdminRegisterAppointmentPaymentModal } from '../../../components/admin/AdminRegisterAppointmentPaymentModal'
+import { VerificationLinkModal } from '../components/VerificationLinkModal'
 import { useNotifications } from '../../../providers/NotificationProvider'
 import {
   registerAdminAppointmentPayment,
@@ -104,6 +105,10 @@ export function ClientAppointmentSection({
   const [cobrarAppointment, setCobrarAppointment] = useState<AdminAppointment | null>(null)
   const [cobrarError, setCobrarError] = useState<string | null>(null)
   const [isCobrarSubmitting, setIsCobrarSubmitting] = useState(false)
+  // Cita whose verification-link modal is open (null = closed). The link
+  // lets the client approve or reject the pending verification from their
+  // phone.
+  const [verificationLinkCitaId, setVerificationLinkCitaId] = useState<number | null>(null)
 
   const closeCobrarModal = () => {
     setCobrarAppointment(null)
@@ -281,6 +286,16 @@ export function ClientAppointmentSection({
                           Cancelar
                         </button>
                       ) : null}
+                      {appointment.canGenerateVerificationLink ? (
+                        <button
+                          className="button button--ghost button--compact"
+                          type="button"
+                          data-testid={`generar-link-verificacion-${appointment.rawId}`}
+                          onClick={() => setVerificationLinkCitaId(appointment.rawId)}
+                        >
+                          Generar link de verificación
+                        </button>
+                      ) : null}
                       {canCobrarAppointment(appointment) ? (
                         <button
                           className="button button--ghost button--compact"
@@ -371,6 +386,19 @@ export function ClientAppointmentSection({
         errorMessage={cobrarError}
         onClose={closeCobrarModal}
         onSubmit={handleCobrarSubmit}
+      />
+
+      <VerificationLinkModal
+        isOpen={verificationLinkCitaId !== null}
+        onClose={() => setVerificationLinkCitaId(null)}
+        appointmentId={verificationLinkCitaId}
+        appointmentLabel={
+          verificationLinkCitaId !== null
+            ? (visibleAppointments.find(
+                (appointment) => appointment.rawId === verificationLinkCitaId,
+              )?.dateTime ?? `#${verificationLinkCitaId}`)
+            : undefined
+        }
       />
     </SectionCard>
   )

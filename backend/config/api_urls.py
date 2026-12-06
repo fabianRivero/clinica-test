@@ -33,6 +33,7 @@ from config.api_views import (
     admin_maquinaria_crear,
     admin_cancel_appointment,
     admin_cancel_appointment_verification,
+    admin_appointment_verification_link,
     admin_cliente_create_free_medical_appointment,
     admin_cliente_create_reservation,
     admin_cliente_detalle,
@@ -425,6 +426,11 @@ urlpatterns = [
         "citas/<int:appointment_id>/cancelar-verificacion/",
         admin_cancel_appointment_verification,
         name="admin-appointment-cancel-verification-api",
+    ),
+    path(
+        "citas/<int:appointment_id>/enlace-verificacion/",
+        admin_appointment_verification_link,
+        name="admin-appointment-verification-link-api",
     ),
     path(
         "citas/<int:appointment_id>/reprogramar/",
