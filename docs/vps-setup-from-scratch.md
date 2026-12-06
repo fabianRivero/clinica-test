@@ -96,11 +96,16 @@ curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 apt install -y python3 python3-pip python3-venv python3.12-venv \
                nginx certbot python3-certbot-nginx \
                postgresql postgresql-contrib \
+               redis-server \
                ufw fail2ban curl git \
                nodejs
 
 # Verificá que sea Node 20+ (Vite 8 lo requiere):
 node -v   # tiene que decir v20.x.x o superior
+
+# Verificá que Redis esté corriendo (lo usa Django para caché compartida
+# entre workers de Gunicorn y opcionalmente como broker de Celery):
+redis-cli ping   # tiene que responder PONG
 
 # ⚠️ Pre-crear directorios del home de www-data. Por default /var/www/ es
 # root:root (no www-data). Si no los creamos, `sudo -u www-data npm ...`
@@ -330,6 +335,15 @@ MEDIA_SIGNED_URL_TTL_SECONDS=900
 BACKUPS_DIR=/var/lib/clinica/backups
 BACKUP_DAILY_KEEP=7
 BACKUP_WEEKLY_KEEP=4
+
+# Cache / Redis – caché compartida entre workers de Gunicorn
+# (idempotencia de branch-management y rate-limits de backups).
+REDIS_URL=redis://127.0.0.1:6379/0
+
+# Broker de Celery – OJO: Celery lee CELERY_BROKER_URL, no REDIS_URL.
+# Requerido en producción: el broker de filesystem por defecto no
+# funciona entre procesos worker separados.
+CELERY_BROKER_URL=redis://127.0.0.1:6379/1
 ```
 
 > ⚠️ **Estas variables tienen dependencias cruzadas que no son obvias:** `DJANGO_CSRF_COOKIE_SECURE` y `DJANGO_SESSION_COOKIE_SECURE` dependen de tener HTTPS. Si entrás por HTTP (sin dominio o sin certbot), los browsers **rechazan los cookies con `Secure=1`** y no podés loguear (login devuelve `403 CSRF verification failed` aunque el endpoint funcione con `curl`).

@@ -335,6 +335,31 @@ DP4500_KEY_STORE_BACKEND = os.getenv("DP4500_KEY_STORE_BACKEND", "env")
 SESSION_COOKIE_SAMESITE = os.getenv("DJANGO_SESSION_COOKIE_SAMESITE", "None" if not DEBUG else "Lax")
 
 # ---------------------------------------------------------------------------
+# Cache
+#
+# Production runs Gunicorn with multiple workers, so the cache must be
+# shared across processes.  Django 4.0+ ships a built-in Redis backend.
+# When REDIS_URL is set we use it; otherwise we fall back to the
+# per-process LocMemCache so local development works without Redis.
+# ---------------------------------------------------------------------------
+
+_REDIS_URL = os.getenv("REDIS_URL")
+
+if _REDIS_URL:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": _REDIS_URL,
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        }
+    }
+
+# ---------------------------------------------------------------------------
 # Logging configuration
 #
 # The biometric scrubber (``biometric.log_filters.BiometricLogScrubber``)
