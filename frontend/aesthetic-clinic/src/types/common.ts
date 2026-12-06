@@ -86,6 +86,8 @@ export type ClientAppointment = {
   canMarkPendingBiometric: boolean
   canConfirmBiometric: boolean
   canCancelFromVerification: boolean
+  /** The admin may generate a single-use verification link for this cita. */
+  canGenerateVerificationLink: boolean
   isFreeMedicalAppointment?: boolean
   // Planning fields (populated at reservation; used by the RescheduleModal
   // prefill and the 'Datos reales al cierre' comparison modal).

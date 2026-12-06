@@ -634,6 +634,7 @@ export function AdminProspectsPage() {
                     canMarkPendingBiometric: false,
                     canConfirmBiometric: false,
                     canCancelFromVerification: false,
+                    canGenerateVerificationLink: false,
                     precio: chargingCita.precio,
                     saldoPendiente: chargingCita.saldoPendiente,
                     pagos_count: chargingCita.pagos_count,

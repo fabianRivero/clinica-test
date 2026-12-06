@@ -1109,6 +1109,15 @@ export type AdminCancelAppointmentResponse = {
   appointment: ClientScheduledAppointment
 }
 
+// --- Verification link (verificacion-cliente-por-enlace) ---
+// Re-exported from `types/verification.ts` so the admin API service can
+// keep importing every response shape from this single module.
+export type {
+  AdminVerificationLinkResponse,
+  VerificationLink,
+  VerificationLinkState,
+} from './verification'
+
 // --- Admin User Recovery (assistant for forgotten username/password) ---
 // Shapes returned by `/api/admin/usuarios/*` endpoints. The search endpoint
 // returns the same `AdminUserRecoveryItem` shape as the detail endpoint,

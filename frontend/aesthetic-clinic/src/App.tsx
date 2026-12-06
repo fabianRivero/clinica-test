@@ -1,4 +1,4 @@
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom'
 
 import { AdminLayout } from './layouts/AdminLayout'
 import { ClientLayout } from './layouts/ClientLayout'
@@ -47,6 +47,7 @@ import { AdminBranchAdminsPage } from './pages/admin/AdminBranchAdminsPage'
 import { AdminBranchAdminDetailPage } from './pages/admin/AdminBranchAdminDetailPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { TabletKioskPage } from './pages/tablet/TabletKioskPage'
+import { VerificationLinkPage } from './pages/public/VerificationLinkPage'
 import { ClientDashboardPage } from './pages/client/ClientDashboardPage'
 import { ClientPaymentsPage } from './pages/client/ClientPaymentsPage'
 import { ClientPaymentHistoryPage } from './pages/client/ClientPaymentHistoryPage'
@@ -118,6 +119,16 @@ function RequireRole({ allowedRoles }: { allowedRoles: RoleKey[] }) {
   return <Outlet />
 }
 
+/**
+ * Wrapper for the public verification page. The `key` forces a remount when
+ * the token changes so the page always starts from its loading state instead
+ * of briefly showing the previous token's data.
+ */
+function VerificationLinkRoute() {
+  const { token = '' } = useParams<{ token: string }>()
+  return <VerificationLinkPage key={token} />
+}
+
 function App() {
   return (
     <>
@@ -125,6 +136,9 @@ function App() {
         <Route path="/" element={<RootRedirect />} />
         <Route path="/login" element={<LoginRoute />} />
         <Route path="/tablet" element={<TabletKioskPage />} />
+        {/* Public verification link: the token in the URL IS the credential,
+            so this route lives outside every RequireRole guard. */}
+        <Route path="/verificacion/:token" element={<VerificationLinkRoute />} />
 
         <Route element={<RequireRole allowedRoles={['ADMINISTRADOR']} />}>
         <Route path="/cms" element={<AdminLayout />}>

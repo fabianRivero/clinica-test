@@ -210,6 +210,30 @@ export async function postJsonNoCsrf<T>(path: string, body: unknown): Promise<T>
   return data as T
 }
 
+/**
+ * POST JSON body WITHOUT the branch header.
+ *
+ * Used by the public verification page: whoever opens the link is not
+ * inside a branch context, so sending `X-Selected-Branch-Id` would be
+ * meaningless. CSRF is still required (double-submit token).
+ */
+export async function postJsonNoBranch<T>(path: string, body: unknown): Promise<T> {
+  const csrf = await ensureCsrfCookie()
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'X-CSRFToken': csrf,
+    },
+    body: JSON.stringify(body),
+  })
+  const data = (await response.json().catch(() => ({}))) as T | { detail?: string }
+  if (!response.ok) throw new Error((data as { detail?: string })?.detail || `Error ${response.status}`)
+  return data as T
+}
+
 /** Simple POST with FormData, branch header. Throws on error with detail message. */
 export async function postForm<T>(path: string, formData: FormData): Promise<T> {
   const csrf = await ensureCsrfCookie()
