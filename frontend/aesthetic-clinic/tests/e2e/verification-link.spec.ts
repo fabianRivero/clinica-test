@@ -298,7 +298,7 @@ test.describe('Admin verification link modal', () => {
   });
 
   test('admin generates the link and copies it', async ({ page, context }) => {
-    let enlace = pendingLink;
+    const enlace = pendingLink;
 
     await context.route('**/api/admin/citas/**/enlace-verificacion/**', async (route) => {
       const method = route.request().method();
