@@ -47,6 +47,28 @@ ENVIRONMENT = os.getenv("DJANGO_ENVIRONMENT", "development")
 if DEBUG:
     ALLOWED_HOSTS = sorted({*ALLOWED_HOSTS, "127.0.0.1", "localhost", "testserver"})
 
+# ---------------------------------------------------------------------------
+# Verification links (verificacion-cliente-por-enlace)
+#
+# A verification link lets a client approve or reject an appointment that is
+# in REALIZADA_PENDIENTE_VERIFICACION without being physically present. The
+# opaque token IS the credential: it is single-use, it expires, and it is
+# revoked as soon as a new link is generated for the same appointment.
+#
+# TTL_DAYS — how long a freshly generated link stays actionable.
+# BASE_URL — the public origin used to build the absolute `url` field. It is
+#   informational: the frontend composes the final link from
+#   `window.location.origin` so the link always points at the origin the
+#   admin is actually using. Set it only when the SPA is served from a
+#   different origin than the API.
+# ---------------------------------------------------------------------------
+VERIFICACION_ENLACE_TTL_DIAS = int(
+    os.getenv("DJANGO_VERIFICACION_ENLACE_TTL_DIAS", "7")
+)
+VERIFICACION_ENLACE_BASE_URL = os.getenv(
+    "DJANGO_VERIFICACION_ENLACE_BASE_URL", BASE_URL
+).rstrip("/")
+
 CSRF_TRUSTED_ORIGINS = env_list(
     "DJANGO_CSRF_TRUSTED_ORIGINS",
     "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:5174,http://localhost:5174",

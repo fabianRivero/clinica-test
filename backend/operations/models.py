@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from decimal import Decimal
 
@@ -420,12 +421,14 @@ class CitaMedica(TimeStampedModel):
         BIOMETRIA = "BIOMETRIA", "Biometria"
         QR = "QR", "QR"
         MANUAL = "MANUAL", "Manual"
+        ENLACE = "ENLACE", "Enlace"
         OTRO = "OTRO", "Otro"
 
     class MetodoConfirmacion(models.TextChoices):
         BIOMETRICO = "BIOMETRICO", "Biometrico"
         TABLET = "TABLET", "Tablet"
         MANUAL = "MANUAL", "Manual"
+        ENLACE = "ENLACE", "Enlace"
 
     class Estado(models.TextChoices):
         PROGRAMADA = "PROGRAMADA", "Programada"
@@ -598,6 +601,8 @@ class CitaMedica(TimeStampedModel):
             self.metodo_verificacion = self.MetodoVerificacion.QR
         elif self.metodo_confirmacion == self.MetodoConfirmacion.MANUAL:
             self.metodo_verificacion = self.MetodoVerificacion.MANUAL
+        elif self.metodo_confirmacion == self.MetodoConfirmacion.ENLACE:
+            self.metodo_verificacion = self.MetodoVerificacion.ENLACE
         else:
             self.metodo_verificacion = ""
 
@@ -858,6 +863,7 @@ class EventoConfirmacionCita(TimeStampedModel):
         BIOMETRICO = "BIOMETRICO", "Biometrico"
         TABLET = "TABLET", "Tablet"
         MANUAL = "MANUAL", "Manual"
+        ENLACE = "ENLACE", "Enlace"
 
     class ModoOrigen(models.TextChoices):
         ONLINE = "ONLINE", "Online"
@@ -902,6 +908,100 @@ class EventoConfirmacionCita(TimeStampedModel):
 
     def __str__(self):
         return f"Evento confirmación cita #{self.cita_id} - {self.metodo}"
+
+
+def _generar_token_verificacion() -> str:
+    """Return a fresh opaque token for a verification link.
+
+    ``secrets.token_urlsafe(32)`` yields 43 URL-safe characters carrying
+    ~256 bits of entropy. The token IS the credential for the public
+    verification page, so it must never be derived from anything guessable
+    (appointment id, patient name, dates).
+    """
+    return secrets.token_urlsafe(32)
+
+
+class EnlaceVerificacionCita(TimeStampedModel):
+    """Single-use link that lets a client confirm (or reject) a pending
+    appointment from outside the clinic.
+
+    Created by an admin for an appointment in
+    ``REALIZADA_PENDIENTE_VERIFICACION``. The client opens
+    ``/verificacion/<token>`` and either approves (the appointment moves to
+    ``CONFIRMADA`` with ``metodo_confirmacion = ENLACE``) or rejects (the
+    appointment stays pending). Either way the link stops being actionable.
+
+    Invariants enforced by the service layer (``config/api_views.py`` and
+    ``config/public_api_views.py``):
+
+    * at most one ``PENDIENTE`` link per appointment — generating a new one
+      revokes the previous;
+    * a link stops being actionable once ``estado != PENDIENTE`` or once
+      ``expira_en`` has passed;
+    * deleting the appointment deletes its links (``CASCADE``).
+    """
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "PENDIENTE", "Pendiente"
+        APROBADO = "APROBADO", "Aprobado"
+        RECHAZADO = "RECHAZADO", "Rechazado"
+        REVOCADO = "REVOCADO", "Revocado"
+        EXPIRADO = "EXPIRADO", "Expirado"
+
+    cita = models.ForeignKey(
+        "operations.CitaMedica",
+        on_delete=models.CASCADE,
+        related_name="enlaces_verificacion",
+    )
+    token = models.CharField(
+        max_length=64,
+        unique=True,
+        db_index=True,
+        default=_generar_token_verificacion,
+        help_text="Credencial opaca del enlace. Un solo uso.",
+    )
+    estado = models.CharField(
+        max_length=16,
+        choices=Estado.choices,
+        default=Estado.PENDIENTE,
+    )
+    expira_en = models.DateTimeField()
+    usado_en = models.DateTimeField(null=True, blank=True)
+    ip_origen = models.GenericIPAddressField(null=True, blank=True)
+    creado_por = models.ForeignKey(
+        "accounts.Usuario",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="enlaces_verificacion_creados",
+    )
+    motivo = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        db_table = "enlaces_verificacion_citas"
+        ordering = ("-created_at", "-id")
+
+    def __str__(self):
+        return f"Enlace verificación cita #{self.cita_id} - {self.estado}"
+
+    def esta_vigente(self) -> bool:
+        """Return ``True`` while the link can still accept a decision."""
+        return self.estado_efectivo() == self.Estado.PENDIENTE
+
+    def estado_efectivo(self) -> str:
+        """Return the state the link behaves as, honouring the TTL.
+
+        A ``PENDIENTE`` link whose ``expira_en`` already passed behaves as
+        ``EXPIRADO``. The stored ``estado`` is NOT rewritten: expiry is
+        derived, so read paths never mutate the row.
+        """
+        if (
+            self.estado == self.Estado.PENDIENTE
+            and self.expira_en
+            and self.expira_en <= timezone.now()
+        ):
+            return self.Estado.EXPIRADO
+        return self.estado
 
 
 class TabletKiosko(TimeStampedModel):
