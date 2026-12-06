@@ -1633,6 +1633,12 @@ Antes de tocar la consola de AWS, asegurate de tener:
    - Dentro del bucket → tab **Properties** → scroll hasta **Server access logging** → **Edit** → **Enable**.
    - **Target bucket:** `proyecto-c-clinical-prod-logs` (creá este bucket aparte primero, sin versioning, con lifecycle rule que expire objects a los 90 días).
    - **Target prefix:** `logs/`
+   - ⚠️ **El bucket de logs necesita un permiso extra**: el target bucket tiene que
+     permitirle escritura al principal de delivery de S3
+     (`logging.s3.amazonaws.com`). Sin ese permiso este paso falla con
+     `Access Denied` o "Unable to validate the destination bucket". La
+     política JSON exacta está en
+     `docs/runbooks/aws-cloud-storage-setup.md` paso 6.
    - Esto te da un audit trail completo de quién accedió a qué archivo, cuándo, desde qué IP.
 
 5. **Crear el IAM user** (para que el backend acceda al bucket con permisos scoped):

@@ -30,15 +30,55 @@ BAA reference in 1Password under `AWS / BAA`.
    `BlockPublicPolicy`, `RestrictPublicBuckets` — all TRUE.
 5. **Enable Versioning** under Properties → Bucket Versioning → Enable
    (proposal Gate 7 — defends clinical PDFs against accidental delete).
-6. **Enable Server Access Logs** to a dedicated logs bucket
-   `proyecto-c-clinical-prod-logs` in the same region. Use the log
-   fields from design §10: `BucketOwner`, `Bucket`, `Time`, `RemoteIP`,
-   `Requester`, `RequestID`, `Operation`, `Key`, `RequestURI`,
-   `HTTPStatus`, `ErrorCode`, `BytesSent`, `ObjectSize`, `TotalTime`,
-   `TurnAroundTime`, `Referer`, `UserAgent`, `VersionId`.
-7. **Create the IAM user** `proyecto-c-app-prod` with programmatic
+6. **Create the logs bucket** `proyecto-c-clinical-prod-logs` in the
+   same region (`sa-east-1`). Create it BEFORE enabling Server Access
+   Logs in step 7 — otherwise the console rejects the target bucket.
+   - Block all public access at creation (all 4 flags TRUE).
+   - **Leave Versioning disabled.** Access logs are append-only
+     telemetry: versioning doubles their storage cost and there is
+     nothing to roll back to.
+   - **Add a lifecycle rule** (Management → Lifecycle rules → Create
+     rule): name `expire-access-logs`, scope the whole bucket, set
+     **Current version expiration → 90 days**. Without this rule the
+     access log grows without bound, and the audit trail keeps
+     `RemoteIP` and `Requester` fields indefinitely.
+   - **Grant the S3 log-delivery principal write access.** Without this,
+     step 7 fails with `Access Denied` or "Unable to validate the
+     destination bucket". Bucket → Permissions → Add policy:
+
+     ```json
+     {
+       "Version": "2012-10-17",
+       "Statement": [
+         {
+           "Sid": "AllowS3ServerAccessLogsWrite",
+           "Effect": "Allow",
+           "Principal": { "Service": "logging.s3.amazonaws.com" },
+           "Action": "s3:PutObject",
+           "Resource": "arn:aws:s3:::proyecto-c-clinical-prod-logs/logs/*",
+           "Condition": {
+             "StringEquals": { "aws:SourceAccount": "<aws-account-id>" },
+             "ArnLike": {
+               "aws:SourceArn": "arn:aws:s3:::proyecto-c-clinical-prod"
+             }
+           }
+         }
+       ]
+     }
+     ```
+
+     Replace `<aws-account-id>` with the 12-digit ID shown in the
+     account menu (top right of the console).
+
+7. **Enable Server Access Logs** on `proyecto-c-clinical-prod` to the
+   logs bucket created in step 6. Use the log fields from design §10:
+   `BucketOwner`, `Bucket`, `Time`, `RemoteIP`, `Requester`, `RequestID`,
+   `Operation`, `Key`, `RequestURI`, `HTTPStatus`, `ErrorCode`,
+   `BytesSent`, `ObjectSize`, `TotalTime`, `TurnAroundTime`, `Referer`,
+   `UserAgent`, `VersionId`. Target prefix: `logs/`.
+8. **Create the IAM user** `proyecto-c-app-prod` with programmatic
    access only (no console password).
-8. **Attach the inline policy** below (paste the JSON exactly,
+9. **Attach the inline policy** below (paste the JSON exactly,
    substituting the bucket name for `<env>`):
 
    ```json
@@ -70,17 +110,17 @@ BAA reference in 1Password under `AWS / BAA`.
    }
    ```
 
-9. **Store the access key + secret** in 1Password under
+10. **Store the access key + secret** in 1Password under
    `AWS / proyecto-c-app-prod / prod`. The app reads them from env
    vars `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`.
-10. **Verify from a developer machine**:
+11. **Verify from a developer machine**:
 
     ```bash
     aws s3 ls s3://proyecto-c-clinical-prod --profile test
     ```
 
     Expect an empty listing, no errors. `AccessDenied` means a typo in
-    the inline policy — re-paste from step 8.
+    the inline policy — re-paste from step 9.
 
 ## Ops follow-ups (after live cutover)
 
@@ -91,6 +131,10 @@ BAA reference in 1Password under `AWS / BAA`.
 - Cron: `0 3 * * * cd /srv/proyecto-c/backend && /srv/proyecto-c/backend/env/bin/python manage.py audit_log_retention --days=90`.
 - Rotate the IAM access key every 90 days. Log rotation in 1Password
   under `AWS / proyecto-c-app-prod / rotation-log`.
+- Confirm the logs bucket still has its retention bound: S3 →
+  `proyecto-c-clinical-prod-logs` → Management → Lifecycle rules →
+  `expire-access-logs`. Access logs carry `RemoteIP` and `Requester`,
+  so they need a retention bound like any other personal data.
 
 ## Rollback
 
