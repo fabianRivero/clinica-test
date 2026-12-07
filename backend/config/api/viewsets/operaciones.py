@@ -60,6 +60,7 @@ from config.api.serializers.operaciones import (
     AppointmentBiometricConfirmSerializer,
     OfflineConflictResolveSerializer,
 )
+from config.api_views import _request_ip
 from config.client_api_views import _operation_item as _client_operation_item
 from notifications.models import Notification
 from notifications.services import create_notification
@@ -698,10 +699,11 @@ class CitasViewSet(viewsets.ViewSet):
         appointment.estado = CitaMedica.Estado.CONFIRMADA
         appointment.verif_biometria = True
         appointment.metodo_confirmacion = CitaMedica.MetodoConfirmacion.BIOMETRICO
-        appointment.calidad_captura = quality
+        # ``calidad_captura`` lives on ``HuellaBiometricaCliente``, not on
+        # ``CitaMedica``: listing it in ``update_fields`` made every save
+        # raise ValueError (HTTP 500) before the confirmation could land.
         appointment.save(update_fields=[
-            "estado", "verif_biometria", "metodo_confirmacion",
-            "calidad_captura", "updated_at",
+            "estado", "verif_biometria", "metodo_confirmacion", "updated_at",
         ])
 
         EventoConfirmacionCita.objects.create(
@@ -710,7 +712,8 @@ class CitasViewSet(viewsets.ViewSet):
             sucursal=appointment.sucursal,
             metodo=EventoConfirmacionCita.Metodo.BIOMETRICO,
             device_id=device_serial,
-            confirmed_en=timezone.now(),
+            # The model field is ``confirmado_en`` (not ``confirmed_en``).
+            confirmado_en=timezone.now(),
             ip_origen=_request_ip(request),
         )
 
