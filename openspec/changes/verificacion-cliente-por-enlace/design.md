@@ -115,7 +115,11 @@ Sin autenticación. El token es la credencial.
 }
 ```
 
-Cuando el enlace ya no es accionable, el mismo `200` devuelve `estado` en `APROBADO` / `RECHAZADO` / `REVOCADO` / `EXPIRADO` con un `detail` explicativo. Solo el token inexistente devuelve `404`:
+Cuando el enlace fue revocado o expiró, el mismo `200` devuelve `estado` en
+`REVOCADO` / `EXPIRADO` con un `detail` explicativo (el cliente todavía
+tiene que pedir un enlace nuevo). Un enlace **usado** (`APROBADO` /
+`RECHAZADO`) no lleva a ningún lado: responde `404` con el mismo body que un
+token inexistente, así que no se puede distinguir uno del otro:
 
 ```json
 404 {"detail": "El enlace no existe o es invalido."}

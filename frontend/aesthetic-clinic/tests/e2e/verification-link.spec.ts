@@ -8,8 +8,8 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
  *   - Public page `/verificacion/:token`: the client sees the minimal
  *     appointment detail and two actions (approve / reject). Approving
  *     flips the link to APROBADO and the page stops offering the actions.
- *     A link in a terminal state renders the explanation and no actions.
- *     An unknown token renders the "not found" block.
+ *     An already used link leads nowhere: it renders the not-found block.
+ *     An unknown token renders the same not-found block.
  *   - Admin modal: on `/cms/operaciones/:id`, a cita in
  *     `Realizada Pendiente de Verificación` shows the "Generar link de
  *     verificación" button; the modal generates the link and the copied
@@ -52,6 +52,9 @@ const pendingLink: VerificationLink = {
   motivo: '',
 };
 
+/** Link states in which the client already used the link. */
+const USED_STATES: LinkState[] = ['APROBADO', 'RECHAZADO'];
+
 const publicPayload = (estado: LinkState) => ({
   estado,
   expiraEn: pendingLink.expiraEn,
@@ -62,7 +65,7 @@ const publicPayload = (estado: LinkState) => ({
     fechaHora: '30/09 10:00',
     sucursal: 'Sede Principal',
   },
-  ...(estado === 'PENDIENTE' ? {} : { detail: 'Este enlace ya fue usado: la cita fue confirmada.' }),
+  ...(estado === 'PENDIENTE' ? {} : { detail: 'Este enlace fue revocado por la clinica. Pide un enlace nuevo.' }),
 });
 
 const operationAppointment = {
@@ -208,6 +211,17 @@ async function mockPublicLink(context: BrowserContext, initialState: LinkState) 
       return;
     }
 
+    // A used link leads nowhere: the API answers 404 for it, exactly like
+    // for a token that never existed.
+    if (USED_STATES.includes(state)) {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'El enlace no existe o es invalido.' }),
+      });
+      return;
+    }
+
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -234,11 +248,12 @@ test.describe('Public verification link page', () => {
     await expect(page.getByTestId('verification-link-outcome')).toContainText(
       'Confirmacion registrada',
     );
-    // The link is single use: the actions are gone and the terminal state
-    // is reported.
+    // The link is spent: the actions are gone and the page no longer
+    // reports a link state (the link itself now leads nowhere).
     await expect(page.getByTestId('verification-approve')).toHaveCount(0);
     await expect(page.getByTestId('verification-reject')).toHaveCount(0);
-    await expect(page.getByTestId('verification-link-state')).toContainText('Confirmada');
+    await expect(page.getByTestId('verification-link-state')).toHaveCount(0);
+    await expect(page.getByTestId('verification-link-error')).toHaveCount(0);
   });
 
   test('client rejects the cita and the appointment stays pending', async ({ page, context }) => {
@@ -252,16 +267,17 @@ test.describe('Public verification link page', () => {
       'Rechazaste la verificacion',
     );
     await expect(page.getByTestId('verification-approve')).toHaveCount(0);
-    await expect(page.getByTestId('verification-link-state')).toContainText('Rechazada');
+    await expect(page.getByTestId('verification-link-state')).toHaveCount(0);
   });
 
-  test('already used link renders the terminal state without actions', async ({ page, context }) => {
+  test('already used link leads nowhere: the page renders the not-found block', async ({ page, context }) => {
     await mockSession(context);
     await mockPublicLink(context, 'APROBADO');
 
     await page.goto(`/verificacion/${TOKEN}`);
 
-    await expect(page.getByTestId('verification-link-state')).toContainText('Confirmada');
+    await expect(page.getByTestId('verification-link-error')).toBeVisible();
+    await expect(page.getByTestId('verification-link-body')).toHaveCount(0);
     await expect(page.getByTestId('verification-approve')).toHaveCount(0);
     await expect(page.getByTestId('verification-reject')).toHaveCount(0);
   });

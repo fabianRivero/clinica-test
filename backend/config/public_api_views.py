@@ -23,6 +23,20 @@ from operations.verification_links import (
 )
 
 
+#: Link states in which the link was already used by the client: the public
+#: page answers ``404``, indistinguishable from a token that never existed.
+#: A used link leads nowhere.
+#:
+#: ``REVOCADO`` and ``EXPIRADO`` are NOT in this tuple on purpose: those
+#: links are not used, they are void, and the client still has to ask the
+#: clinic for a new one — so the page explains what happened instead of
+#: pretending the link never existed.
+ESTADOS_ENLACE_USADO = (
+    EnlaceVerificacionCita.Estado.APROBADO,
+    EnlaceVerificacionCita.Estado.RECHAZADO,
+)
+
+
 def _request_ip(request):
     forwarded_for = request.META.get("HTTP_X_FORWARDED_FOR")
     if forwarded_for:
@@ -67,6 +81,10 @@ def public_verification_link(request, token):
     Returns the state of the link and the minimal appointment payload. A
     known-but-unusable link still answers ``200`` so the page can explain
     what happened; only an unknown token answers ``404``.
+
+    A link the client already used (``APROBADO`` / ``RECHAZADO``) is the
+    exception: it answers ``404`` with the very same body as an unknown
+    token, because a used link leads nowhere.
     """
     enlace = _enlace_bloqueado(token)
     if not enlace:
@@ -77,6 +95,13 @@ def public_verification_link(request, token):
     # A stale PENDIENTE link is reported as EXPIRADO (derived, not stored)
     # so the page explains the truth instead of offering a dead action.
     estado = enlace.estado_efectivo()
+
+    if estado in ESTADOS_ENLACE_USADO:
+        # The client already decided with this link: it is spent. Answer the
+        # same 404 as an unknown token so the URL stops leading anywhere.
+        return json_response(
+            {"detail": "El enlace no existe o es invalido."}, status=404
+        )
 
     payload = {
         "estado": estado,

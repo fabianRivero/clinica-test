@@ -7,6 +7,7 @@ import {
   rejectPublicVerification,
 } from '../../services/api/publicVerification'
 import type {
+  PublicVerificationDecisionResponse,
   PublicVerificationResponse,
   VerificationLinkState,
 } from '../../types/verification'
@@ -70,15 +71,15 @@ export function VerificationLinkPage() {
     }
   }, [token, applySuccess, applyError])
 
-  // Refresh after a decision so the page renders the terminal state of the
-  // link instead of keeping the action buttons on screen.
-  const reload = useCallback(async () => {
-    try {
-      applySuccess(await getPublicVerification(token ?? ''))
-    } catch (requestError) {
-      applyError(requestError)
-    }
-  }, [token, applySuccess, applyError])
+  // Reflect the decision locally instead of reloading.
+  //
+  // The link is spent after a decision: the public endpoint answers 404 for
+  // a used link, so reloading would replace the page with the not-found
+  // block and throw away the outcome the client just got.
+  const applyDecision = useCallback((response: PublicVerificationDecisionResponse) => {
+    setOutcome(response.detail)
+    setLink((current) => (current ? { ...current, estado: response.estado } : current))
+  }, [])
 
   async function decide(action: 'aprobar' | 'rechazar') {
     if (!token) return
@@ -89,15 +90,13 @@ export function VerificationLinkPage() {
         action === 'aprobar'
           ? await approvePublicVerification(token)
           : await rejectPublicVerification(token)
-      setOutcome(response.detail)
-      await reload()
+      applyDecision(response)
     } catch (requestError) {
       setError(
         requestError instanceof Error
           ? requestError.message
           : 'No se pudo registrar tu respuesta.',
       )
-      await reload()
     } finally {
       setSubmitting(false)
     }
@@ -121,7 +120,10 @@ export function VerificationLinkPage() {
         {loadState === 'not-found' ? (
           <div className="form-error" data-testid="verification-link-error">
             <p>{error || 'El enlace no existe o es invalido.'}</p>
-            <p>Pide a la clinica que te envie un enlace nuevo.</p>
+            <p>
+              Si ya lo usaste, no hace falta hacer nada. Si creés que es un
+              error, contactá a la clinica.
+            </p>
           </div>
         ) : null}
 
@@ -144,7 +146,7 @@ export function VerificationLinkPage() {
               </p>
             ) : null}
 
-            {link.estado !== 'PENDIENTE' ? (
+            {link.estado !== 'PENDIENTE' && !outcome ? (
               <p data-testid="verification-link-state">
                 Estado del enlace: {STATE_LABELS[link.estado]}.{' '}
                 {link.detail ?? 'Este enlace ya no esta disponible.'}

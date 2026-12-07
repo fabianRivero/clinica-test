@@ -175,6 +175,12 @@ The client SHALL be able to approve the appointment (moving it to
 (the appointment stays in `REALIZADA_PENDIENTE_VERIFICACION`). Either way the
 link SHALL stop being actionable.
 
+A link the client already used SHALL stop leading anywhere: the public
+inspection endpoint answers `404`, indistinguishable from a token that never
+existed. A link that was revoked or expired is not a used link and SHALL keep
+explaining itself, because the client still has to ask the clinic for a new
+one.
+
 The public payload SHALL expose only the client first name, the appointment
 date/time, the procedure and the branch. It SHALL NOT expose appointment
 notes, photos, payments or medical records.
@@ -230,3 +236,21 @@ notes, photos, payments or medical records.
 - GIVEN a token that does not exist
 - WHEN the client GETs `/api/public/verificacion/:token/`
 - THEN the response status SHALL be `404`.
+
+#### Scenario: Used link leads nowhere
+
+- GIVEN a link the client already approved or rejected
+- WHEN the client GETs `/api/public/verificacion/:token/`
+- THEN the response status SHALL be `404`
+- AND the response body SHALL be identical to the unknown-token body
+  (`{"detail": "El enlace no existe o es invalido."}`)
+- AND the admin inspection surface SHALL still report the link state
+  (`APROBADO` / `RECHAZADO`).
+
+#### Scenario: Void link still explains itself
+
+- GIVEN a link that was revoked by the clinic or whose TTL passed
+- WHEN the client GETs `/api/public/verificacion/:token/`
+- THEN the response status SHALL be `200`
+- AND the response SHALL contain `estado` (`REVOCADO` / `EXPIRADO`) and an
+  explanatory `detail`, because the client still has to ask for a new link.

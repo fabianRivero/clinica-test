@@ -215,7 +215,8 @@ class PublicVerificationLinkTests(VerificationLinkTestBase):
 
         self.assertEqual(response.status_code, 404)
 
-    def test_public_get_reports_terminal_state_of_used_link(self):
+    def test_public_get_of_an_approved_link_returns_404(self):
+        """A used link leads nowhere: it answers 404, like an unknown token."""
         cita = self._cita()
         enlace = self._crear_enlace(
             cita, estado=EnlaceVerificacionCita.Estado.APROBADO
@@ -223,9 +224,37 @@ class PublicVerificationLinkTests(VerificationLinkTestBase):
 
         response = self.public_http.get(f"/api/public/verificacion/{enlace.token}/")
 
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            response.json()["detail"], "El enlace no existe o es invalido."
+        )
+
+    def test_public_get_of_a_rejected_link_returns_404(self):
+        """A rejected link leads nowhere either."""
+        cita = self._cita()
+        enlace = self._crear_enlace(
+            cita, estado=EnlaceVerificacionCita.Estado.RECHAZADO
+        )
+
+        response = self.public_http.get(f"/api/public/verificacion/{enlace.token}/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            response.json()["detail"], "El enlace no existe o es invalido."
+        )
+
+    def test_public_get_of_a_revoked_link_still_explains_itself(self):
+        """A revoked link is not a used one: the client still has to ask for a new one."""
+        cita = self._cita()
+        enlace = self._crear_enlace(
+            cita, estado=EnlaceVerificacionCita.Estado.REVOCADO
+        )
+
+        response = self.public_http.get(f"/api/public/verificacion/{enlace.token}/")
+
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["estado"], "APROBADO")
+        self.assertEqual(body["estado"], "REVOCADO")
         self.assertTrue(body["detail"])
 
     def test_public_approve_confirms_the_appointment(self):

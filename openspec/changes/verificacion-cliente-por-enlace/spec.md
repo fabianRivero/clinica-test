@@ -272,7 +272,8 @@ After a successful rejection the link MUST NOT be usable again.
 ### Requirement: Link is single-use
 
 After the client approves or rejects, the link MUST NOT accept any further
-decision, and the public inspection endpoint MUST report the terminal state.
+decision, and the public inspection endpoint MUST answer `404` — a used link
+leads nowhere and is indistinguishable from a token that never existed.
 
 #### Scenario: Link is unusable after approval
 
@@ -280,6 +281,21 @@ decision, and the public inspection endpoint MUST report the terminal state.
 - WHEN the client POSTs to `/api/public/verificacion/<token>/rechazar/`
 - THEN the response status MUST be `409`
 - AND the appointment MUST remain in `CONFIRMADA`.
+
+#### Scenario: Used link leads nowhere
+
+- GIVEN a link the client already approved or rejected
+- WHEN the client GETs `/api/public/verificacion/<token>/`
+- THEN the response status MUST be `404`
+- AND the body MUST be `{"detail": "El enlace no existe o es invalido."}`.
+
+#### Scenario: Void link still explains itself
+
+- GIVEN a link that was revoked by the clinic or whose TTL passed
+- WHEN the client GETs `/api/public/verificacion/<token>/`
+- THEN the response status MUST be `200`
+- AND the body MUST contain `estado` (`REVOCADO` / `EXPIRADO`) and an
+  explanatory `detail`.
 
 ## Frontend Requirements
 
@@ -300,8 +316,9 @@ actions again.
 
 #### Scenario: Client already used the link
 
-- GIVEN the client opens `/verificacion/<token>` with a link in a terminal state
-- THEN the page MUST explain that the link is no longer available
+- GIVEN the client opens `/verificacion/<token>` with a link the client
+  already approved or rejected
+- THEN the page MUST render the not-found block (the link leads nowhere)
 - AND the page MUST NOT offer the approve or reject actions.
 
 ### Requirement: Admin generates and copies the link
