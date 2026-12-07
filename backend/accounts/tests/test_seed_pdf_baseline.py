@@ -42,9 +42,10 @@ from operations.models import (
 from staff.models import Especialidad, Especialista  # noqa: F401
 
 
-# Nine operational tables from exploration.md — the AST no-delete assertion
-# must guarantee the rewritten command never calls ``.delete()`` on any of
-# these.
+# Operational tables the command populates — and therefore wipes before
+# re-seeding (``a505907``). ``DiaBloqueadoAgendaGlobal`` used to be listed
+# here back when the command was a non-destructive orchestrator; the seed
+# neither populates nor purges it, so it is not part of the contract.
 OPERATIONAL_TABLES = (
     "Operacion",
     "CitaMedica",
@@ -54,7 +55,6 @@ OPERATIONAL_TABLES = (
     "AgendaExcepcionEspecialista",
     "AgendaHabitualDia",
     "AgendaHabitualEspecialista",
-    "DiaBloqueadoAgendaGlobal",
 )
 
 
@@ -161,9 +161,16 @@ class DemoAdminDistinctFromCleanAdminTests(TestCase):
         )
 
 
-class NoDeleteCallsOnOperationalTablesTests(TestCase):
-    """AST scan: the rewritten command never calls ``.delete()`` on any of
-    the nine operational tables identified in ``exploration.md``.
+class PurgesOperationalTablesTests(TestCase):
+    """AST scan: the command wipes the operational tables before seeding.
+
+    The command used to be a NON-destructive orchestrator, and this file
+    originally asserted the opposite (that it never called ``.delete()`` on
+    the operational tables). That contract was deliberately replaced by
+    ``a505907`` ("chore(seed): make seed_pdf_baseline destructive"), which
+    truncates every table the command populates in FK-safe order before
+    re-seeding. This test now pins the CURRENT contract: the purge exists and
+    covers those tables.
 
     Scoped to ``seed_pdf_baseline.py`` only — the ``clean_baseline`` library
     is allowed to call ``.delete()`` on its own relationship tables (e.g.
@@ -174,8 +181,8 @@ class NoDeleteCallsOnOperationalTablesTests(TestCase):
     def setUp(self):
         self.tree = ast.parse(_command_source())
 
-    def test_no_delete_calls_on_operational_tables(self):
-        offenders = []
+    def test_purge_clears_the_operational_tables(self):
+        purged = set()
         for node in ast.walk(self.tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -184,13 +191,14 @@ class NoDeleteCallsOnOperationalTablesTests(TestCase):
                 continue
             for table in OPERATIONAL_TABLES:
                 if target.startswith(f"{table}."):
-                    offenders.append((table, target))
+                    purged.add(table)
                     break
+        missing = [table for table in OPERATIONAL_TABLES if table not in purged]
         self.assertEqual(
-            offenders,
+            missing,
             [],
-            f"seed_pdf_baseline.py must not call .delete() on the nine "
-            f"operational tables. Offenders: {offenders}",
+            f"seed_pdf_baseline.py must wipe the operational tables before "
+            f"seeding. Not purged: {missing}",
         )
 
     @staticmethod

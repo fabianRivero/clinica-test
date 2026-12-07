@@ -147,18 +147,19 @@ class NotesPatchTests(TestCase):
         self.cita.refresh_from_db()
         self.assertEqual(self.cita.notas_post, "Post cierre")
 
-def test_patch_requires_admin(self):
-    from accounts.models import Rol as R
-    from django.test import Client
-    cliente_user = Usuario.objects.create_user(
-        username="otro",
-        password="password123",
-        primer_nombre="O",
-        apellido_paterno="O",
-        rol=R.objects.get(rol="CLIENTE"),
-    )
-    c = Client()
-    c.force_login(cliente_user)
-    cita = CitaMedica.objects.first()
-    response = c.post(f"/api/admin/citas/{cita.pk}/notas/", data={"notasPrevias": "X"})
-    assert response.status_code in (401, 403)
+    def test_patch_requires_admin(self):
+        """A non-admin client must not be able to patch the notes."""
+        from django.test import Client
+
+        cliente_user = Usuario.objects.create_user(
+            username="otro",
+            password="password123",
+            primer_nombre="O",
+            apellido_paterno="O",
+            rol=Rol.objects.get(rol="CLIENTE"),
+        )
+        c = Client()
+        c.force_login(cliente_user)
+        cita = CitaMedica.objects.first()
+        response = c.post(f"/api/admin/citas/{cita.pk}/notas/", data={"notasPrevias": "X"})
+        self.assertIn(response.status_code, (401, 403))

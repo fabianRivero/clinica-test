@@ -98,6 +98,13 @@ class BranchManagementPhase1Test(TestCase):
         )
 
     def test_replace_with_inactive_admin_activates_new_and_inactivates_current(self):
+        # The ``replace_with_inactive`` mode only applies to branches with
+        # NO active main admin: while a main admin holds the branch, the
+        # endpoint refuses to promote an inactive admin (409). Move the main
+        # admin off the branch to exercise the replace mode.
+        self.admin_general.sucursal = None
+        self.admin_general.save(update_fields=["sucursal", "updated_at"])
+
         self.admin_sucursal_nuevo.is_active = False
         self.admin_sucursal_nuevo.sucursal = None
         self.admin_sucursal_nuevo.save(update_fields=["is_active", "sucursal", "updated_at"])
@@ -109,12 +116,13 @@ class BranchManagementPhase1Test(TestCase):
         inactive_new_admin_client = Client()
         inactive_new_admin_client.force_login(self.admin_sucursal_nuevo)
 
-        response = requester.post(
-            f"/api/admin/sucursales/{self.sucursal_activa.id}/cambiar-admin/",
-            data=json.dumps({"newAdminUserId": self.admin_sucursal_nuevo.id}),
-            content_type="application/json",
-            HTTP_IDEMPOTENCY_KEY="phase1-change-inactive",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = requester.post(
+                f"/api/admin/sucursales/{self.sucursal_activa.id}/cambiar-admin/",
+                data=json.dumps({"newAdminUserId": self.admin_sucursal_nuevo.id}),
+                content_type="application/json",
+                HTTP_IDEMPOTENCY_KEY="phase1-change-inactive",
+            )
         self.assertEqual(response.status_code, 200)
 
         self.admin_sucursal.refresh_from_db()
@@ -126,24 +134,64 @@ class BranchManagementPhase1Test(TestCase):
         self.assertEqual(current_admin_client.get("/api/auth/me/").status_code, 401)
         self.assertEqual(inactive_new_admin_client.get("/api/auth/me/").status_code, 401)
 
-    def test_swap_admins_between_branches(self):
+    def test_replace_with_inactive_admin_is_refused_while_main_admin_holds_branch(self):
+        """Con un admin principal activo en la sucursal, promover un admin
+        de sucursal inactivo se rechaza con 409.
+
+        ``admin_branch_management_change_admin`` solo permite el modo
+        ``replace_with_inactive`` cuando la sucursal NO tiene un admin
+        principal activo; en ese caso responde 409 para no dejar la
+        sucursal sin administracion real.
+        """
+        self.admin_sucursal_nuevo.is_active = False
+        self.admin_sucursal_nuevo.sucursal = None
+        self.admin_sucursal_nuevo.save(update_fields=["is_active", "sucursal", "updated_at"])
+
         requester = Client()
         requester.force_login(self.admin_general)
-        new_admin_client = Client()
-        new_admin_client.force_login(self.admin_sucursal_nuevo)
 
         response = requester.post(
             f"/api/admin/sucursales/{self.sucursal_activa.id}/cambiar-admin/",
             data=json.dumps({"newAdminUserId": self.admin_sucursal_nuevo.id}),
             content_type="application/json",
-            HTTP_IDEMPOTENCY_KEY="phase1-change-swap",
+            HTTP_IDEMPOTENCY_KEY="phase1-change-inactive-blocked",
         )
+        self.assertEqual(response.status_code, 409)
+        self.admin_sucursal_nuevo.refresh_from_db()
+        self.assertFalse(self.admin_sucursal_nuevo.is_active)
+        self.assertIsNone(self.admin_sucursal_nuevo.sucursal_id)
+
+    def test_swap_admins_between_branches(self):
+        """El intercambio mueve al ADMIN PRINCIPAL a la sucursal del admin
+        de sucursal seleccionado, y el nuevo admin toma la sucursal destino.
+
+        El swap no afecta a otros admins de sucursal de la sede: el
+        ``swap_with_main_admin`` intercambia el admin principal con el
+        admin seleccionado.
+        """
+        requester = Client()
+        requester.force_login(self.admin_general)
+        new_admin_client = Client()
+        new_admin_client.force_login(self.admin_sucursal_nuevo)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = requester.post(
+                f"/api/admin/sucursales/{self.sucursal_activa.id}/cambiar-admin/",
+                data=json.dumps({"newAdminUserId": self.admin_sucursal_nuevo.id}),
+                content_type="application/json",
+                HTTP_IDEMPOTENCY_KEY="phase1-change-swap",
+            )
         self.assertEqual(response.status_code, 200)
 
-        self.admin_sucursal.refresh_from_db()
+        self.admin_general.refresh_from_db()
         self.admin_sucursal_nuevo.refresh_from_db()
+        self.admin_sucursal.refresh_from_db()
+        # The new branch admin takes the destination branch...
         self.assertEqual(self.admin_sucursal_nuevo.sucursal_id, self.sucursal_activa.id)
-        self.assertEqual(self.admin_sucursal.sucursal_id, self.sucursal_inactiva.id)
+        # ...and the main admin moves to the branch the new admin came from.
+        self.assertEqual(self.admin_general.sucursal_id, self.sucursal_inactiva.id)
+        # The other branch admin of the destination is untouched.
+        self.assertEqual(self.admin_sucursal.sucursal_id, self.sucursal_activa.id)
         self.assertEqual(requester.get("/api/auth/me/").status_code, 401)
         self.assertEqual(new_admin_client.get("/api/auth/me/").status_code, 401)
 
@@ -165,12 +213,13 @@ class BranchManagementPhase1Test(TestCase):
         new_admin_client = Client()
         new_admin_client.force_login(self.admin_sucursal_nuevo)
 
-        response = requester.post(
-            f"/api/admin/sucursales/{self.sucursal_activa.id}/cambiar-admin/",
-            data=json.dumps({"newAdminUserId": self.admin_sucursal_nuevo.id}),
-            content_type="application/json",
-            HTTP_IDEMPOTENCY_KEY="phase1-change-main-admin-release",
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            response = requester.post(
+                f"/api/admin/sucursales/{self.sucursal_activa.id}/cambiar-admin/",
+                data=json.dumps({"newAdminUserId": self.admin_sucursal_nuevo.id}),
+                content_type="application/json",
+                HTTP_IDEMPOTENCY_KEY="phase1-change-main-admin-release",
+            )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json().get("mode"), "assign_release_main_admin")
 

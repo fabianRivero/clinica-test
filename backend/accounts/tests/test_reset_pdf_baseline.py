@@ -470,20 +470,32 @@ class SiblingNonModificationTests(TestCase):
     """Sibling command files MUST be byte-stable (no diff vs HEAD)."""
 
     def test_sibling_files_have_no_uncommitted_changes(self):
-        # Check that none of the sibling files appear in the git status as
-        # modified or staged. This guards against accidental in-place edits
-        # by a future refactor.
-        result = subprocess.run(
-            ["git", "status", "--porcelain", "--"] + list(SIBLING_FILES_FOR_DIFF),
-            capture_output=True,
-            text=True,
-            check=False,
-            cwd=str(Path(__file__).resolve().parents[3]),
-        )
+        # Compare each sibling file against its HEAD blob instead of asking
+        # git for the working-tree status. The status proxy reports a diff
+        # whenever the checkout's line endings differ from the blob's
+        # (the repo has no .gitattributes, and a Windows checkout stores
+        # CRLF while WSL's git compares against the LF blob) — which made
+        # this test fail on untouched files. Normalising the line endings
+        # keeps the real intent: no accidental in-place edits.
+        repo_root = Path(__file__).resolve().parents[3]
+        modified = []
+        for path in SIBLING_FILES_FOR_DIFF:
+            blob = subprocess.run(
+                ["git", "show", f"HEAD:{path}"],
+                capture_output=True,
+                cwd=str(repo_root),
+                check=False,
+            )
+            if blob.returncode != 0:
+                modified.append(f"{path}: no se pudo leer el blob de HEAD")
+                continue
+            on_disk = (repo_root / path).read_bytes()
+            if on_disk.replace(b"\r\n", b"\n") != blob.stdout.replace(b"\r\n", b"\n"):
+                modified.append(path)
         self.assertEqual(
-            result.stdout.strip(),
-            "",
-            f"Sibling files were modified. git status output:\n{result.stdout}",
+            modified,
+            [],
+            f"Sibling files were modified: {modified}",
         )
 
     def test_sibling_files_not_modified_by_this_change(self):

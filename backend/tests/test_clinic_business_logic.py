@@ -52,6 +52,43 @@ class ClinicBusinessTests(TestCase):
 
     # --- TESTS DE AISLAMIENTO ---
     
+    def _borrador(self, prospecto, admin, *, operacion_completada=False):
+        """Borrador de conversion con el paso 1 ya completado.
+
+        El flujo paso a paso vive bajo
+        ``/api/admin/prospectos/<id>/conversion/paso-N/``. El paso 2 exige
+        el paso 1 completo; el paso 3 exige ademas el paso 2 (``datos_operacion``
+        con el ``serviceConfigId``).
+        """
+        kwargs = {}
+        if operacion_completada:
+            kwargs = {
+                "paso_operacion_completado": True,
+                "datos_operacion": {
+                    "serviceConfigId": self.serv_config.id,
+                    "precioTotal": "500.00",
+                    "cuotasTotales": 1,
+                    "sesionesTotales": 1,
+                    "fechaInicio": str(timezone.localdate()),
+                    "zonaGeneral": "Rostro",
+                    "zonaEspecifica": "Mejilla",
+                },
+            }
+        return ProspectoConversionBorrador.objects.create(
+            prospecto=prospecto,
+            iniciado_por=admin,
+            paso_usuario_completado=True,
+            datos_usuario={
+                "primerNombre": "Test",
+                "apellidoPaterno": "Valid",
+                "username": "test.valid",
+                "passwordHash": "x",
+                "fechaNacimiento": "1990-01-01",
+                "ci": "12345",
+            },
+            **kwargs,
+        )
+
     def test_prospect_isolation(self):
         """Un admin de sucursal solo debe ver sus prospectos."""
         Prospecto.objects.create(primer_nombre="Norte", apellido_paterno="Test", sucursal_registro=self.suc_norte)
@@ -59,15 +96,19 @@ class ClinicBusinessTests(TestCase):
 
         response = self.client_sur.get('/api/admin/prospectos/')
         self.assertEqual(len(response.json()['prospects']), 1)
-        self.assertEqual(response.json()['prospects'][0]['segundoNombre'], "Sur")
+        # ``segundoNombre`` se expone tal cual (no concatena el primer
+        # nombre): este prospecto no tiene segundo nombre.
+        self.assertEqual(response.json()['prospects'][0]['primerNombre'], "Sur")
+        self.assertEqual(response.json()['prospects'][0]['segundoNombre'], "")
 
     # --- TESTS DE CONVERSION (4 PASOS) ---
 
     def test_step_2_mandatory_zones(self):
         """El paso 2 debe exigir zona general y especifica."""
         prospecto = Prospecto.objects.create(primer_nombre="Test", apellido_paterno="Valid", sucursal_registro=self.suc_sur)
+        self._borrador(prospecto, self.admin_sur)
         
-        url = f'/api/admin/prospectos/{prospecto.id}/convertir/operacion/'
+        url = f'/api/admin/prospectos/{prospecto.id}/conversion/paso-2/'
         payload = {
             "serviceConfigId": self.serv_config.id,
             "precioTotal": "500.00",
@@ -80,18 +121,19 @@ class ClinicBusinessTests(TestCase):
         
         response = self.client_sur.post(url, data=json.dumps(payload), content_type='application/json')
         self.assertEqual(response.status_code, 400)
-        errors = response.json().get('fieldErrors', {})
+        errors = response.json().get('errors', {})
         self.assertIn("zonaGeneral", errors)
         self.assertIn("zonaEspecifica", errors)
 
     def test_step_3_mandatory_medical_analysis(self):
         """El paso 3 debe exigir analisis estetico (Piel, Deshidratacion, Grosor)."""
         prospecto = Prospecto.objects.create(primer_nombre="Test", apellido_paterno="Med", sucursal_registro=self.suc_sur)
+        self._borrador(prospecto, self.admin_sur, operacion_completada=True)
         # Necesitamos el PDF ficticio para que no falle por falta de archivo (usando mock o simulando multipart)
         from django.core.files.uploadedfile import SimpleUploadedFile
         pdf_file = SimpleUploadedFile("ficha.pdf", b"file_content", content_type="application/pdf")
         
-        url = f'/api/admin/prospectos/{prospecto.id}/convertir/ficha-medica/'
+        url = f'/api/admin/prospectos/{prospecto.id}/conversion/paso-3/'
         
         # Datos medicos sin analisis estetico
         medical_data = {
@@ -104,12 +146,12 @@ class ClinicBusinessTests(TestCase):
         }
         
         response = self.client_sur.post(url, {
-            "medicalData": json.dumps(medical_data),
-            "documentoFichaPdf": pdf_file
+            "payload": json.dumps(medical_data),
+            "documentoEscaneado": pdf_file
         })
         
         self.assertEqual(response.status_code, 400)
-        errors = response.json().get('fieldErrors', {})
+        errors = response.json().get('errors', {})
         self.assertIn("analisisEstetico.tipoPielId", errors)
         self.assertIn("analisisEstetico.gradoDeshidratacionId", errors)
 
@@ -125,16 +167,19 @@ class ClinicBusinessTests(TestCase):
             "apellidoPaterno": "Perez",
             "ci": "123456",
             "telefono": "788888",
+            "fechaNacimiento": "1990-01-01",
             "specialtyIds": []
-            # NO ENVIAMOS sucursalId, debe tomar la del admin (Sur)
+            # NO ENVIAMOS branchId, debe tomar la del admin (Sur)
         }
         
         response = self.client_sur.post(url, data=json.dumps(payload), content_type='application/json')
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 201, response.content)
         
-        # Verificar en BD
+        # Verificar en BD. La sucursal base de un especialista vive en
+        # ``Especialista.sucursal_base``; ``Usuario.sucursal`` es para
+        # administradores y clientes.
         esp = Especialista.objects.get(usuario__username="esp.nuevo")
-        self.assertEqual(esp.usuario.sucursal, self.suc_sur)
+        self.assertEqual(esp.sucursal_base, self.suc_sur)
 
 
     def test_specialist_creation_requires_ci(self):
@@ -147,6 +192,7 @@ class ClinicBusinessTests(TestCase):
             "apellidoPaterno": "Rojas",
             "ci": "",
             "telefono": "700000",
+            "fechaNacimiento": "1990-01-01",
             "specialtyIds": []
         }
 
@@ -165,12 +211,13 @@ class ClinicBusinessTests(TestCase):
             "apellidoPaterno": "Lopez",
             "ci": "654321",
             "telefono": "799999",
-            "sucursalId": self.suc_sur.id, # Elige Sur aunque el sea de Norte
+            "fechaNacimiento": "1990-01-01",
+            "branchId": self.suc_sur.id, # Elige Sur aunque el sea de Norte
             "specialtyIds": []
         }
         
         response = self.client_gral.post(url, data=json.dumps(payload), content_type='application/json')
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 201, response.content)
         
         esp = Especialista.objects.get(usuario__username="esp.gral")
-        self.assertEqual(esp.usuario.sucursal, self.suc_sur)
+        self.assertEqual(esp.sucursal_base, self.suc_sur)

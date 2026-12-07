@@ -50,7 +50,14 @@ class BranchManagementPhase2Test(TestCase):
         self.assertEqual(second.status_code, 201)
         self.assertEqual(Sucursal.objects.filter(nombre="Sur").count(), 1)
 
-    def test_deactivation_requires_force_when_pending(self):
+    def test_deactivation_blocked_when_pending(self):
+        """Una sucursal con pendientes operativos NO se puede desactivar.
+
+        Contrato actual (``admin_branch_management_toggle``): el 409 trae
+        ``detail`` + ``impact``, sin flag ``requiresConfirmation``. No hay
+        forma de forzar la desactivacion: el admin tiene que resolver los
+        pendientes primero (el frontend muestra exactamente ese mensaje).
+        """
         self.client.force_login(self.admin_general)
         headers = {"HTTP_IDEMPOTENCY_KEY": "toggle-1"}
         with patch("config.api_views._branch_deactivation_impact") as mock_impact:
@@ -68,10 +75,20 @@ class BranchManagementPhase2Test(TestCase):
 
             self.assertEqual(response.status_code, 409)
             data = response.json()
-            self.assertTrue(data["requiresConfirmation"])
             self.assertEqual(data["impact"]["appointments_pending"], 2)
+            self.assertEqual(data["impact"]["payments_pending"], 1)
+            self.assertEqual(data["impact"]["processes_pending"], 3)
+            # The branch stays active.
+            self.sucursal.refresh_from_db()
+            self.assertTrue(self.sucursal.activa)
 
-    def test_deactivation_with_force_allows_soft_disable(self):
+    def test_force_flag_does_not_bypass_the_pending_check(self):
+        """``force`` ya no es un bypass: la sucursal sigue bloqueada.
+
+        El frontend nunca envia ``force`` para esta accion (muestra el
+        impacto y pide resolver los pendientes), asi que el parametro se
+        acepta pero no altera la decision.
+        """
         self.client.force_login(self.admin_general)
         headers = {"HTTP_IDEMPOTENCY_KEY": "toggle-2"}
         with patch("config.api_views._branch_deactivation_impact") as mock_impact:
@@ -86,9 +103,10 @@ class BranchManagementPhase2Test(TestCase):
                 content_type="application/json",
                 **headers,
             )
-            self.assertEqual(response.status_code, 200)
+
+            self.assertEqual(response.status_code, 409)
             self.sucursal.refresh_from_db()
-            self.assertFalse(self.sucursal.activa)
+            self.assertTrue(self.sucursal.activa)
 
     def test_deactivation_impact_endpoint(self):
         self.client.force_login(self.admin_general)
@@ -101,7 +119,8 @@ class BranchManagementPhase2Test(TestCase):
     def test_filters_list_by_status_city_admin_and_branch(self):
         self.client.force_login(self.admin_general)
         sur = Sucursal.objects.create(nombre="Sur", ciudad="Santa Cruz", direccion="Av 2", activa=False)
-        rol_admin_sucursal = Rol.objects.create(rol="ADMIN_SUCURSAL")
+        # ``setUp`` already created the ADMIN_SUCURSAL role.
+        rol_admin_sucursal, _ = Rol.objects.get_or_create(rol="ADMIN_SUCURSAL")
         Usuario.objects.create_user(
             username="admin.sur",
             password="password123",

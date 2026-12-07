@@ -60,6 +60,25 @@ class AppointmentConfirmationFlowTests(TestCase):
             clave="kiosk-pass",
             activo=True,
         )
+        # The tablet endpoints require BOTH a kiosk session and a client
+        # session on the same session cookie (``_tablet_kiosk_required`` +
+        # ``_tablet_client_required``), and the client must belong to the
+        # kiosk's branch. A plain ``client.login()`` is not enough.
+        self._login_tablet()
+
+    def _login_tablet(self):
+        kiosk_response = self.client_http.post(
+            "/api/client/tablet/auth/login/",
+            data=json.dumps({"codigo": "KIOSKO-CENTRO-01", "clave": "kiosk-pass"}),
+            content_type="application/json",
+        )
+        self.assertEqual(kiosk_response.status_code, 200, kiosk_response.content)
+        client_response = self.client_http.post(
+            "/api/client/tablet/client/login/",
+            data=json.dumps({"username": "cliente.test", "password": "password123"}),
+            content_type="application/json",
+        )
+        self.assertEqual(client_response.status_code, 200, client_response.content)
 
     def test_client_can_confirm_pending_biometric_appointment_by_tablet(self):
         cita = CitaMedica.objects.create(
@@ -105,10 +124,18 @@ class AppointmentConfirmationFlowTests(TestCase):
         self.assertFalse(EventoConfirmacionCita.objects.filter(cita=cita).exists())
 
     def test_admin_biometric_confirmation_creates_audit_event(self):
+        # The DRF action ``POST /api/admin/citas/citas/<id>/confirmar-biometria``
+        # is the mock confirmation that still works: it does NOT compare the
+        # captured template against the stored one. The legacy function route
+        # ``/api/admin/citas/<id>/confirmar-biometria/`` cannot succeed any
+        # more, because ``HuellaBiometricaCliente.template_biometrico`` became
+        # a BinaryField holding Fernet ciphertext (see
+        # tests/suspension/test_legacy_routes.py).
         HuellaBiometricaCliente.objects.create(
             cliente=self.cliente,
             proveedor=HuellaBiometricaCliente.Proveedor.MOCK_LEGACY,
-            template_biometrico="TEMPLATE_OK",
+            # ``template_biometrico`` is a BinaryField: it stores bytes.
+            template_biometrico=b"TEMPLATE_OK",
             activo=True,
         )
         cita = CitaMedica.objects.create(
@@ -119,13 +146,13 @@ class AppointmentConfirmationFlowTests(TestCase):
         )
 
         response = self.admin_http.post(
-            f"/api/admin/citas/{cita.id}/confirmar-biometria/",
+            f"/api/admin/citas/citas/{cita.id}/confirmar-biometria",
             data=json.dumps({"template": "TEMPLATE_OK", "quality": 80}),
             content_type="application/json",
             **{"REMOTE_ADDR": "192.168.1.9"},
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 200, response.content)
         cita.refresh_from_db()
         self.assertEqual(cita.estado, CitaMedica.Estado.CONFIRMADA)
         self.assertEqual(cita.metodo_confirmacion, CitaMedica.MetodoConfirmacion.BIOMETRICO)
@@ -164,7 +191,7 @@ class AppointmentConfirmationFlowTests(TestCase):
         cita = CitaMedica.objects.create(
             operacion=self.operacion,
             sucursal=self.sucursal,
-            fecha_hora=timezone.now(),
+            fecha_hora=self._cita_agendada_para_hoy(),
             estado=CitaMedica.Estado.REALIZADA_PENDIENTE_VERIFICACION,
         )
 
@@ -246,23 +273,47 @@ class AppointmentConfirmationFlowTests(TestCase):
         self.assertEqual(event.metodo, EventoConfirmacionCita.Metodo.TABLET)
         self.assertEqual(event.ip_origen, "10.10.0.9")
 
+    def _cita_agendada_para_hoy(self):
+        """Cita agendada para mas tarde HOY.
+
+        El dashboard del cliente y el resumen de la tablet filtran por
+        ``fecha_hora__gte=now``: una cita creada en este instante exacto
+        caeria fuera por el corte de reloj, asi que la agendamos un poco
+        mas adelante pero dentro del mismo dia local.
+        """
+        now = timezone.now()
+        local = timezone.localtime(now)
+        target = local.replace(hour=23, minute=0, second=0, microsecond=0)
+        if target <= now:
+            target = now + timedelta(minutes=1)
+        return target
+
     def test_admin_dashboard_agenda_includes_explicit_verification_fields(self):
+        # La agenda del dashboard solo lista citas PROGRAMADAS (las
+        # proximas); las citas que esperan verificacion ya se realizaron y
+        # no aparecen ahi. Los campos de verificacion se exponen igual,
+        # con el valor que corresponde a una cita todavia no verificada.
         cita = CitaMedica.objects.create(
             operacion=self.operacion,
             sucursal=self.sucursal,
             fecha_hora=timezone.now(),
-            estado=CitaMedica.Estado.REALIZADA_PENDIENTE_VERIFICACION,
-            metodo_confirmacion=CitaMedica.MetodoConfirmacion.BIOMETRICO,
+            estado=CitaMedica.Estado.PROGRAMADA,
         )
 
-        response = self.admin_http.get("/api/admin/dashboard/agenda/")
+        # El admin principal resuelve su sede por el header
+        # ``X-Selected-Branch-Id``; sin el cae en la sede principal que crea
+        # la data migration ``accounts/0008_data_migrate_sucursales``.
+        response = self.admin_http.get(
+            "/api/admin/dashboard/agenda/",
+            HTTP_X_SELECTED_BRANCH_ID=str(self.sucursal.id),
+        )
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         agenda_item = next(item for item in payload["agenda"] if item["id"] == cita.id)
-        self.assertEqual(agenda_item["status"], "biometria")
-        self.assertEqual(agenda_item["appointmentStatus"], "pendiente_verificacion")
-        self.assertEqual(agenda_item["verificationStatus"], "pendiente")
-        self.assertEqual(agenda_item["verificationMethod"], "biometria")
+        self.assertEqual(agenda_item["status"], "programada")
+        self.assertEqual(agenda_item["appointmentStatus"], "programada")
+        self.assertEqual(agenda_item["verificationStatus"], "no_requerida")
+        self.assertIsNone(agenda_item["verificationMethod"])
 
     def test_client_reservations_include_explicit_verification_fields(self):
         cita = CitaMedica.objects.create(
@@ -285,10 +336,13 @@ class AppointmentConfirmationFlowTests(TestCase):
         self.assertNotIn("biometric", appointment_item)
 
     def test_client_dashboard_appointment_payload_excludes_legacy_confirmation_fields(self):
+        # El dashboard del cliente solo lista las citas ``upcoming``
+        # (``fecha_hora__gte=now``), asi que la cita va agendada mas
+        # adelante hoy.
         cita = CitaMedica.objects.create(
             operacion=self.operacion,
             sucursal=self.sucursal,
-            fecha_hora=timezone.now(),
+            fecha_hora=self._cita_agendada_para_hoy(),
             estado=CitaMedica.Estado.CONFIRMADA,
             metodo_confirmacion=CitaMedica.MetodoConfirmacion.BIOMETRICO,
             verif_biometria=True,
