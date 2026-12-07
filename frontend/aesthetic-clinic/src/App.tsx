@@ -59,6 +59,7 @@ import { MyAppointmentsPage } from './pages/specialist/MyAppointmentsPage'
 import { SpecialistMessageDetailPage, SpecialistMessagesCreatePage, SpecialistMessagesTicketsPage } from './pages/specialist/SpecialistMessagesPage'
 import { useAuth } from './providers/AuthProvider'
 import { NotificationsPage } from './pages/shared/NotificationsPage'
+import { useDocumentTitle } from './hooks/useDocumentTitle'
 import type { RoleKey } from './types/auth'
 
 function AppLoadingScreen() {
@@ -130,6 +131,9 @@ function VerificationLinkRoute() {
 }
 
 function App() {
+  // The tab title follows the route: "Iniciar sesión · Clínica Estética".
+  useDocumentTitle()
+
   return (
     <>
       <Routes>

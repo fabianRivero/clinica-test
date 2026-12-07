@@ -112,15 +112,20 @@ export function LoginPage() {
           </button>
         </form>
 
-        <div className="demo-credentials">
-          <strong>Credenciales demo</strong>
-          <ul>
-            <li>`admin.general / admin123456`</li>
-            <li>`admin.norte / admin123456`</li>
-            <li>`paciente.demo / paciente123456`</li>
-            <li>`lucia.laser / laser123456`</li>
-          </ul>
-        </div>
+        {/* Demo credentials are a dev-only affordance: Vite replaces
+            `import.meta.env.DEV` with `false` in a production build, so
+            this block (and the credentials in it) never ships. */}
+        {import.meta.env.DEV ? (
+          <div className="demo-credentials">
+            <strong>Credenciales demo</strong>
+            <ul>
+              <li>`admin.general / admin123456`</li>
+              <li>`admin.norte / admin123456`</li>
+              <li>`paciente.demo / paciente123456`</li>
+              <li>`lucia.laser / laser123456`</li>
+            </ul>
+          </div>
+        ) : null}
       </div>
     </div>
   )
