@@ -579,6 +579,35 @@ class LoadClinicDataTests(TestCase):
 
         self.assertEqual(TabletKiosko.objects.count(), 0)
 
+    def test_a_new_kiosk_needs_a_clave(self):
+        payload = _payload()
+        payload["kiosks"] = [{"codigo": "KIOSKO-NUEVO", "nombre": "nuevo"}]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+        self.assertEqual(TabletKiosko.objects.count(), 0)
+
+    def test_an_existing_kiosk_keeps_its_clave_when_the_file_has_none(self):
+        # The tablet already exists with its own secret.
+        branch = Sucursal.objects.create(nombre="Sede Central")
+        kiosk = TabletKiosko.objects.create(
+            codigo="KIOSKO-CENTRAL", nombre="Viejo", sucursal=branch
+        )
+        kiosk.set_clave("clave-de-prueba")
+        kiosk.save()
+
+        payload = _payload()
+        payload["kiosks"] = [
+            {"codigo": "KIOSKO-CENTRAL", "nombre": "renombrado", "sucursal": "Sede Central"}
+        ]
+        _run(payload)
+
+        kiosk.refresh_from_db()
+        self.assertEqual(kiosk.nombre, "renombrado")
+        # The secret was not touched: the file did not carry one.
+        self.assertTrue(kiosk.check_clave("clave-de-prueba"))
+
     def test_eliminar_servicios_removes_the_service_and_its_rows(self):
         """A service the file does not declare is removed with its menu rows."""
         tipo = TipoServicio.objects.create(tipo="Cita de consulta")

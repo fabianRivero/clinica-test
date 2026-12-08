@@ -543,9 +543,9 @@ def build_plan(payload):
         codigo = _text(raw, "codigo")
         if not codigo:
             raise ClinicDataError("Falta 'codigo' en un kiosko.")
+        # The clave is optional: an existing tablet keeps the one it has
+        # (the file never has to carry a secret). A NEW tablet needs one.
         clave = _text(raw, "clave")
-        if not clave:
-            raise ClinicDataError(f"Kiosko '{codigo}': falta 'clave'.")
         sucursal_nombre = _text(raw, "sucursal")
         if sucursal_nombre:
             existe = sucursal_nombre in branch_names or Sucursal.objects.filter(
@@ -910,11 +910,16 @@ def apply_plan(plan):
             sucursal = Sucursal.objects.filter(nombre=item["sucursal"]).first()
         kiosk = TabletKiosko.objects.filter(codigo=item["codigo"]).first()
         if kiosk is None:
+            if not item["clave"]:
+                raise ClinicDataError(
+                    f"Kiosko '{item['codigo']}': es nuevo y necesita 'clave'."
+                )
             kiosk = TabletKiosko(codigo=item["codigo"])
         kiosk.nombre = item["nombre"]
         kiosk.sucursal = sucursal
         kiosk.activo = item["activo"]
-        kiosk.set_clave(item["clave"])
+        if item["clave"]:
+            kiosk.set_clave(item["clave"])
         kiosk.save()
 
     # -- allergy catalogs -------------------------------------------
