@@ -10,24 +10,28 @@
     "una clave temporal desde /admin/ y la entrega por un canal seguro.",
     "",
     "Los valores marcados como PENDIENTE son los que el seed demo puso en",
-    "produccion: revisalos y corregilos."
+    "produccion: revisalos y corregilos.",
+    "",
+    "La sucursal principal y el administrador general ya tienen los datos",
+    "reales de la clinica. El resto (precios, especialistas, alergias) sigue",
+    "con valores de ejemplo: cambialos cuando los tengas."
   ],
 
   "sucursales": [
     {
-      "nombre": "Sede Central",
-      "ciudad": "PENDIENTE: La Paz",
-      "direccion": "PENDIENTE: Av. Principal #123",
+      "nombre": "La Paz",
+      "ciudad": "La Paz",
+      "direccion": "Av. Villarroel y Calle Buenos Aires, Edf Aida, planta baja local A",
       "es_principal": true,
       "administradores": [
         {
-          "username": "admin.central",
+          "username": "nataly.ferrufino",
           "primer_nombre": "Nataly",
           "segundo_nombre": "",
           "apellido_paterno": "Ferrufino",
           "apellido_materno": "",
-          "email": "pendiente@aestheticandclinic.com",
-          "telefono": ""
+          "email": "natalycaterina96@hotmail.com",
+          "telefono": "77840406"
         }
       ]
     },
@@ -64,7 +68,7 @@
       "email": "",
       "telefono": "",
       "ci": "",
-      "sucursal_base": "Sede Central",
+      "sucursal_base": "La Paz",
       "puede_abrir_fichas": true,
       "especialidades": ["Dermatologia"]
     }
