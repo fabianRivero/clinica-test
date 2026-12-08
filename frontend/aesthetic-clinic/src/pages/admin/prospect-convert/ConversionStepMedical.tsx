@@ -75,7 +75,7 @@ function DynamicFieldRenderer({
   if (field.type === 'TEXTO') {
     return (
       <label className="field field--full" key={field.id}>
-        <span>{field.label} <span className="_text-danger">*</span></span>
+        <span>{field.label} {field.required ? <span className="_text-danger">*</span> : null}</span>
         <input
           className="input"
           value={response.valueText}
@@ -95,7 +95,7 @@ function DynamicFieldRenderer({
   if (field.type === 'NUMERO') {
     return (
       <label className="field" key={field.id}>
-        <span>{field.label} <span className="_text-danger">*</span></span>
+        <span>{field.label} {field.required ? <span className="_text-danger">*</span> : null}</span>
         <input
           className="input"
           type="number"
@@ -116,7 +116,7 @@ function DynamicFieldRenderer({
   if (field.type === 'FECHA') {
     return (
       <label className="field" key={field.id}>
-        <span>{field.label} <span className="_text-danger">*</span></span>
+        <span>{field.label} {field.required ? <span className="_text-danger">*</span> : null}</span>
         <input
           className="input"
           type="date"
@@ -137,7 +137,7 @@ function DynamicFieldRenderer({
   if (field.type === 'BOOLEANO') {
     return (
       <label className="field" key={field.id}>
-        <span>{field.label} <span className="_text-danger">*</span></span>
+        <span>{field.label} {field.required ? <span className="_text-danger">*</span> : null}</span>
         <select
           className="input"
           value={
@@ -166,7 +166,7 @@ function DynamicFieldRenderer({
   if (field.type === 'SELECCION') {
     return (
       <label className="field" key={field.id}>
-        <span>{field.label} <span className="_text-danger">*</span></span>
+        <span>{field.label} {field.required ? <span className="_text-danger">*</span> : null}</span>
         <select
           className="input"
           value={response.optionIds[0] ? String(response.optionIds[0]) : ''}
@@ -192,7 +192,7 @@ function DynamicFieldRenderer({
 
   return (
     <div className="field field--full" key={field.id}>
-      <span>{field.label} <span className="_text-danger">*</span></span>
+      <span>{field.label} {field.required ? <span className="_text-danger">*</span> : null}</span>
       <div className="checkbox-grid">
         {field.options.map((option) => {
           const checked = response.optionIds.includes(option.id)
@@ -442,7 +442,7 @@ export function ConversionStepMedical({
         </div>
         <div className="form-grid">
           <label className="field">
-            <span>Tipo de piel <span className="_text-danger">*</span></span>
+            <span>Tipo de piel</span>
             <select
               className="input"
               value={medicalForm.analisisEstetico.tipoPielId}
@@ -460,7 +460,7 @@ export function ConversionStepMedical({
             ) : null}
           </label>
           <label className="field">
-            <span>Grado de deshidratacion <span className="_text-danger">*</span></span>
+            <span>Grado de deshidratacion</span>
             <select
               className="input"
               value={medicalForm.analisisEstetico.gradoDeshidratacionId}
@@ -478,7 +478,7 @@ export function ConversionStepMedical({
             ) : null}
           </label>
           <label className="field">
-            <span>Grosor de piel <span className="_text-danger">*</span></span>
+            <span>Grosor de piel</span>
             <select
               className="input"
               value={medicalForm.analisisEstetico.grosorPielId}

@@ -672,12 +672,9 @@ export function useConversionWizard({ prospectId, clientId, mode }: UseConversio
     if (!medicalForm) return
 
     resetFeedback()
-    if (!medicalDocumentFile) {
-      setFieldErrors({
-        documentoFicha: 'Debes adjuntar el PDF o la imagen escaneada de la ficha medica antes de continuar.',
-      })
-      return
-    }
+
+    // El documento escaneado ya no es obligatorio: la ficha se puede
+    // cerrar sin el PDF (el backend lo acepta y, si viene, lo valida).
 
     setIsSaving(true)
     try {
