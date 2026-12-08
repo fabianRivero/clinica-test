@@ -100,7 +100,7 @@ def _check_cross_city_procedures(request, prospecto=None, cliente=None):
 _ALLOWED_DOCUMENT_SUFFIXES = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
 
 
-def _get_required_pdf_file(request, draft=None):
+def _get_document_file(request, draft=None):
     """Extract the uploaded ficha scan from the request.
 
     Accepts the new FormData key (``documento_escaneado`` /
@@ -108,6 +108,10 @@ def _get_required_pdf_file(request, draft=None):
     (``documento_escaneado_pdf`` / ``documentoFichaPdf``) so the
     endpoint stays compatible with old browser tabs and any
     in-flight uploads from a pre-rename build of the frontend.
+
+    The document is **optional**: a ficha can be closed without the scanned
+    document. When one is uploaded it is validated (extension and format);
+    when it is missing there is nothing to complain about.
     """
     document = (
         request.FILES.get("documento_escaneado")
@@ -119,10 +123,7 @@ def _get_required_pdf_file(request, draft=None):
         document = draft.documento_pdf
 
     if not document:
-        return None, json_response(
-            {"detail": "Debes adjuntar el PDF o la imagen escaneada de la ficha medica."},
-            status=400,
-        )
+        return None, None
 
     filename = (document.name or "").lower()
     if not filename.endswith(_ALLOWED_DOCUMENT_SUFFIXES):
@@ -392,6 +393,40 @@ def _field_response_has_value(field, response):
     if field.tipo_campo == FichaCampo.TipoCampo.BOOLEANO:
         return response.get("valueBoolean") is not None
     return bool(response.get("optionIds"))
+
+
+#: Defaults of the shared analysis catalogs, by name (not by id, so the
+#: catalogs can be reordered without breaking the default).
+DEFAULT_TIPO_PIEL_NOMBRE = "Piel normal"
+DEFAULT_GRADO_DESHIDRATACION_NOMBRE = "Leve"
+DEFAULT_GROSOR_PIEL_NOMBRE = "Media"
+
+
+def _field_default_response(field):
+    """Return the default answer for a field, or ``None`` when it has none.
+
+    A field with a default is completed by the system when the professional
+    leaves it blank, so the step does not block on it.
+    """
+    if field.opcion_defecto_id:
+        return {
+            "valueText": "",
+            "valueNumber": "",
+            "valueDate": "",
+            "valueBoolean": None,
+            "detail": "",
+            "optionIds": [field.opcion_defecto_id],
+        }
+    if field.valor_defecto_texto:
+        return {
+            "valueText": field.valor_defecto_texto,
+            "valueNumber": "",
+            "valueDate": "",
+            "valueBoolean": None,
+            "detail": "",
+            "optionIds": [],
+        }
+    return None
 
 
 def _is_effectively_empty_medical_data(medical_data):
@@ -1072,7 +1107,12 @@ def _validate_operation_step(payload):
 
 def _validate_medical_step(payload, service_config):
     errors = {}
-    fecha_ficha = _parse_date(payload.get("fechaFicha"), "fechaFicha", errors, required=True)
+    fecha_ficha_raw = (payload.get("fechaFicha") or "").strip()
+    if fecha_ficha_raw:
+        fecha_ficha = _parse_date(fecha_ficha_raw, "fechaFicha", errors, required=True)
+    else:
+        # La fecha de la ficha no bloquea: se toma la de hoy.
+        fecha_ficha = timezone.localdate()
     analisis_payload = payload.get("analisisEstetico") or {}
 
     antecedentes_payload = payload.get("antecedentes") or []
@@ -1084,20 +1124,55 @@ def _validate_medical_step(payload, service_config):
         analisis_payload.get("tipoPielId"),
         "analisisEstetico.tipoPielId",
         errors,
+        required=False,
         min_value=1,
     )
     grado_deshidratacion_id = _parse_positive_int(
         analisis_payload.get("gradoDeshidratacionId"),
         "analisisEstetico.gradoDeshidratacionId",
         errors,
+        required=False,
         min_value=1,
     )
     grosor_piel_id = _parse_positive_int(
         analisis_payload.get("grosorPielId"),
         "analisisEstetico.grosorPielId",
         errors,
+        required=False,
         min_value=1,
     )
+
+    # Los tres catálogos compartidos no bloquean el paso: cuando vienen
+    # vacíos se toma el valor por defecto (el más neutro de cada lista).
+    if not tipo_piel_id:
+        tipo_piel = TipoPiel.objects.filter(nombre=DEFAULT_TIPO_PIEL_NOMBRE, activo=True).first()
+        if tipo_piel is None:
+            errors["analisisEstetico.tipoPielId"] = (
+                f"No hay un tipo de piel por defecto ({DEFAULT_TIPO_PIEL_NOMBRE})."
+            )
+        else:
+            tipo_piel_id = tipo_piel.pk
+    if not grado_deshidratacion_id:
+        grado = GradoDeshidratacion.objects.filter(
+            nombre=DEFAULT_GRADO_DESHIDRATACION_NOMBRE, activo=True
+        ).first()
+        if grado is None:
+            errors["analisisEstetico.gradoDeshidratacionId"] = (
+                f"No hay un grado de deshidratacion por defecto "
+                f"({DEFAULT_GRADO_DESHIDRATACION_NOMBRE})."
+            )
+        else:
+            grado_deshidratacion_id = grado.pk
+    if not grosor_piel_id:
+        grosor = GrosorPiel.objects.filter(
+            nombre=DEFAULT_GROSOR_PIEL_NOMBRE, activo=True
+        ).first()
+        if grosor is None:
+            errors["analisisEstetico.grosorPielId"] = (
+                f"No hay un grosor de piel por defecto ({DEFAULT_GROSOR_PIEL_NOMBRE})."
+            )
+        else:
+            grosor_piel_id = grosor.pk
 
     if tipo_piel_id and not TipoPiel.objects.filter(pk=tipo_piel_id, activo=True).exists():
         errors["analisisEstetico.tipoPielId"] = "El tipo de piel seleccionado no existe."
@@ -1312,14 +1387,22 @@ def _validate_medical_step(payload, service_config):
         }
         field_responses_validated[str(field_id)] = cleaned_response
 
-        if not _field_response_has_value(field, cleaned_response):
+        if not _field_response_has_value(field, cleaned_response) and field.requerido:
             errors[f"fieldResponses.{raw_field_id}.required"] = f"Debes completar el campo {field.etiqueta}."
 
-    # Todos los campos de la ficha especifica del procedimiento son obligatorios
+    # Un campo sin respuesta no bloquea el paso: si el campo es obligatorio
+    # se avisa, y si no, se graba su valor por defecto (o queda vacio).
     for field_id, field in fields_by_id.items():
         response = field_responses_validated.get(str(field_id))
-        if not response or not _field_response_has_value(field, response):
+        if response and _field_response_has_value(field, response):
+            continue
+        if field.requerido:
             errors[f"fieldResponses.{field_id}.required"] = f"Debes completar el campo {field.etiqueta}."
+            continue
+        default = _field_default_response(field)
+        if default is None:
+            continue
+        field_responses_validated[str(field_id)] = default
 
     if errors:
         return None, errors
@@ -2009,7 +2092,7 @@ def admin_prospect_conversion_finalize(request, prospecto_id=None, cliente_id=No
     if error:
         return json_response({"detail": error}, status=400)
 
-    document_file, document_error = _get_required_pdf_file(request, draft=draft)
+    document_file, document_error = _get_document_file(request, draft=draft)
     if document_error:
         return document_error
 
