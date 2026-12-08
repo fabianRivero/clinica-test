@@ -6847,8 +6847,15 @@ def admin_branch_admins_update(request, user_id):
     if payload is None:
         return json_response({"detail": "El cuerpo de la solicitud no es JSON valido."}, status=400)
 
+    # The username is the login identity: it must stay unique, or the save
+    # dies with an IntegrityError (500) instead of a clean 409.
+    new_username = (payload.get("username") or "").strip()
+    if new_username and new_username != user.username:
+        if Usuario.objects.filter(username=new_username).exclude(pk=user.pk).exists():
+            return json_response({"detail": "Este nombre de usuario ya existe."}, status=409)
+        user.username = new_username
+
     for field, key in (
-        ("username", "username"),
         ("email", "email"),
         ("telefono", "telefono"),
     ):
@@ -6866,10 +6873,25 @@ def admin_branch_admins_update(request, user_id):
     new_password = (payload.get("password") or "").strip()
     if new_password:
         user.set_password(new_password)
+        # The principal administrator knows the password: the branch admin
+        # must replace it at the next login.
+        user.must_change_password = True
     update_fields=["username", "email", "telefono", "fecha_nacimiento", "updated_at"]
     if new_password:
         update_fields.append("password")
+        update_fields.append("must_change_password")
     user.save(update_fields=update_fields)
+    if new_password:
+        # A credential change must not leave the old sessions alive.
+        _invalidate_user_sessions([user.id])
+        if user.sucursal:
+            _log_branch_admin_audit(
+                request=request,
+                branch=user.sucursal,
+                action=BranchAdminAuditLog.Action.CHANGE_ADMIN,
+                detail=f"Datos y credenciales del admin de sucursal {user.username} actualizados.",
+                metadata={"adminUserId": user.id},
+            )
     return json_response({"detail": "Administrador de sucursal actualizado.", "admin": _branch_admin_item(user)})
 
 

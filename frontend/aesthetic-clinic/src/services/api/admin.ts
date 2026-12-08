@@ -1317,7 +1317,7 @@ export function getAdminBranchAdminDetail(userId: number) {
   return requestJson<{ admin: { id: number; username: string; fullName: string; email: string; telefono?: string; fechaNacimiento?: string; isActive: boolean; branchId: number | null; branchName: string } }>(`/api/admin/equipo/admins-sucursal/${userId}/`)
 }
 
-export function updateAdminBranchAdmin(userId: number, payload: Partial<{ email: string; primerNombre: string; segundoNombre: string; apellidoPaterno: string; apellidoMaterno: string }>) {
+export function updateAdminBranchAdmin(userId: number, payload: Partial<{ username: string; email: string; telefono: string; password: string; primerNombre: string; segundoNombre: string; apellidoPaterno: string; apellidoMaterno: string }>) {
   return requestJsonWithBody<{ detail: string }>(`/api/admin/equipo/admins-sucursal/${userId}/actualizar/`, payload)
 }
 

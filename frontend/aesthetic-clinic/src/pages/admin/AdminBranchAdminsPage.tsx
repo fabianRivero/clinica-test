@@ -11,6 +11,7 @@ import {
   createAdminBranchAdmin,
   getAdminBranchAdmins,
   toggleAdminBranchAdmin,
+  updateAdminBranchAdmin,
   type AdminBranchAdminItem,
 } from '../../services/api/admin'
 
@@ -24,6 +25,9 @@ export function AdminBranchAdminsPage({ view }: { view: 'create' | 'manage' }) {
   const [userEdited, setUserEdited] = useState({ username: false, password: false })
   const [saving, setSaving] = useState(false)
   const [togglingId, setTogglingId] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [savingId, setSavingId] = useState<number | null>(null)
+  const [editForm, setEditForm] = useState({ username: '', email: '', telefono: '', password: '' })
   const [form, setForm] = useState({
     ci: '',
     username: '',
@@ -69,6 +73,46 @@ export function AdminBranchAdminsPage({ view }: { view: 'create' | 'manage' }) {
       })
     } finally {
       setSaving(false)
+    }
+  }
+
+  /** Opens the inline editor for a branch admin, prefilled with its data. */
+  function startEditing(row: AdminItem) {
+    setError(null)
+    setEditingId(row.id)
+    setEditForm({
+      username: row.username || '',
+      email: row.email || '',
+      telefono: row.telefono || '',
+      password: '',
+    })
+  }
+
+  /** Saves the edited data. An empty password leaves the current one. */
+  async function handleSaveEdit(e: React.FormEvent, row: AdminItem) {
+    e.preventDefault()
+    setSavingId(row.id)
+    setError(null)
+    try {
+      await updateAdminBranchAdmin(row.id, {
+        username: editForm.username.trim(),
+        email: editForm.email.trim(),
+        telefono: editForm.telefono.trim(),
+        password: editForm.password,
+      })
+      showNotification({
+        title: 'Admin de sucursal actualizado',
+        message: `${row.fullName} quedo con los datos nuevos.`,
+        tone: 'success',
+      })
+      setEditingId(null)
+      await load()
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'No se pudo guardar.'
+      setError(message)
+      showNotification({ title: 'No se pudo guardar', message, tone: 'danger' })
+    } finally {
+      setSavingId(null)
     }
   }
 
@@ -200,24 +244,92 @@ export function AdminBranchAdminsPage({ view }: { view: 'create' | 'manage' }) {
                     <div className="table-muted">Usuario: {row.username}</div>
                     <div className="table-muted">Sucursal: {row.branchName || 'Sin sucursal'}</div>
 
-                    <div className="catalog-admin-card__actions">
-                      <button className="button button--ghost button--compact" type="button" onClick={() => navigate(`/cms/equipo/admin-sucursal/${row.id}`)}>Detalles</button>
-                      <button
-                        aria-label={row.isActive ? `Desactivar ${row.fullName}` : `Activar ${row.fullName}`}
-                        className={`button button--compact ${row.isActive ? 'button--warning' : 'button--success'}`}
-                        disabled={togglingId === row.id}
-                        type="button"
-                        onClick={() => void handleToggleActive(row)}
-                      >
-                        {togglingId === row.id
-                          ? row.isActive
-                            ? 'Desactivando...'
-                            : 'Activando...'
-                          : row.isActive
-                            ? 'Desactivar'
-                            : 'Activar'}
-                      </button>
-                    </div>
+                    {editingId === row.id ? (
+                      <form className="form-grid" onSubmit={(e) => void handleSaveEdit(e, row)}>
+                        <label className="field">
+                          <span>Nombre de usuario <span className="_text-danger">*</span></span>
+                          <input
+                            className="input"
+                            required
+                            value={editForm.username}
+                            onChange={(e) => setEditForm((v) => ({ ...v, username: e.target.value }))}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>Email</span>
+                          <input
+                            className="input"
+                            type="email"
+                            value={editForm.email}
+                            onChange={(e) => setEditForm((v) => ({ ...v, email: e.target.value }))}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>Teléfono</span>
+                          <input
+                            className="input"
+                            type="tel"
+                            inputMode="numeric"
+                            pattern="[0-9]+"
+                            value={editForm.telefono}
+                            onChange={(e) => setEditForm((v) => ({ ...v, telefono: e.target.value }))}
+                          />
+                        </label>
+                        <label className="field">
+                          <span>Nueva contraseña</span>
+                          <input
+                            className="input"
+                            type="password"
+                            autoComplete="new-password"
+                            placeholder="Vacío = no cambia"
+                            value={editForm.password}
+                            onChange={(e) => setEditForm((v) => ({ ...v, password: e.target.value }))}
+                          />
+                        </label>
+                        <div className="form-actions field--full">
+                          <button
+                            className="button button--ghost"
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            className="button button--primary"
+                            type="submit"
+                            disabled={savingId === row.id}
+                          >
+                            {savingId === row.id ? 'Guardando...' : 'Guardar cambios'}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div className="catalog-admin-card__actions">
+                        <button className="button button--ghost button--compact" type="button" onClick={() => navigate(`/cms/equipo/admin-sucursal/${row.id}`)}>Detalles</button>
+                        <button
+                          className="button button--ghost button--compact"
+                          type="button"
+                          onClick={() => startEditing(row)}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          aria-label={row.isActive ? `Desactivar ${row.fullName}` : `Activar ${row.fullName}`}
+                          className={`button button--compact ${row.isActive ? 'button--warning' : 'button--success'}`}
+                          disabled={togglingId === row.id}
+                          type="button"
+                          onClick={() => void handleToggleActive(row)}
+                        >
+                          {togglingId === row.id
+                            ? row.isActive
+                              ? 'Desactivando...'
+                              : 'Activando...'
+                            : row.isActive
+                              ? 'Desactivar'
+                              : 'Activar'}
+                        </button>
+                      </div>
+                    )}
 
                   </div>
                 </article>
