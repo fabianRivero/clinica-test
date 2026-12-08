@@ -57,6 +57,7 @@ Data file shape (every top-level key is optional)::
 
 import json
 import os
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.core.validators import validate_email
@@ -599,6 +600,15 @@ def _validate_person(raw, context):
             + ", ".join(CANONICAL_ROLES)
             + "."
         )
+    fecha_nacimiento = None
+    fecha_raw = _text(raw, "fechaNacimiento")
+    if fecha_raw:
+        try:
+            fecha_nacimiento = date.fromisoformat(fecha_raw)
+        except ValueError:
+            raise ClinicDataError(
+                f"{context}: 'fechaNacimiento' debe tener formato YYYY-MM-DD."
+            )
     return {
         "username": username,
         "primer_nombre": _text(raw, "primer_nombre"),
@@ -608,6 +618,7 @@ def _validate_person(raw, context):
         "email": email,
         "telefono": _text(raw, "telefono"),
         "rol": rol,
+        "fecha_nacimiento": fecha_nacimiento,
         # An explicit initial password. It is still marked for change at the
         # first login: whoever set it knows it.
         "password": _text(raw, "password"),
@@ -1027,8 +1038,11 @@ def _upsert_usuario(person, role, sucursal, is_superuser):
     user.telefono = person["telefono"]
     user.rol = role
     user.sucursal = sucursal
+    user.fecha_nacimiento = person.get("fecha_nacimiento")
     user.is_active = True
-    user.is_staff = True
+    # Only the admin roles get into the Django admin panel; clinical staff
+    # and clients work in the app.
+    user.is_staff = role.rol in ("ADMIN_PRINCIPAL", "ADMIN_SUCURSAL")
     user.is_superuser = is_superuser
     user.save()
     return user, created

@@ -627,6 +627,29 @@ class LoadClinicDataTests(TestCase):
         # Even a known password must be replaced at the first login.
         self.assertTrue(admin.must_change_password)
 
+    def test_a_specialist_is_not_staff_and_the_admin_is(self):
+        """Only the admin roles may reach the Django admin panel."""
+        _run(_payload())
+
+        self.assertTrue(Usuario.objects.get(username="admin.central").is_staff)
+        self.assertFalse(Usuario.objects.get(username="dr.martinez").is_staff)
+        self.assertFalse(Usuario.objects.get(username="dr.martinez").is_superuser)
+
+    def test_a_user_can_be_created_with_a_birth_date(self):
+        payload = _payload()
+        payload["sucursales"][0]["administradores"][0]["fechaNacimiento"] = "1990-01-01"
+        _run(payload)
+
+        admin = Usuario.objects.get(username="admin.central")
+        self.assertEqual(admin.fecha_nacimiento.isoformat(), "1990-01-01")
+
+    def test_an_invalid_birth_date_is_rejected(self):
+        payload = _payload()
+        payload["sucursales"][0]["administradores"][0]["fechaNacimiento"] = "01/01/1990"
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
     def test_group_declared_only_in_the_database_keeps_its_link(self):
         """A file that omits an existing group must not wipe the link."""
         GrupoOpciones.objects.create(codigo="Piel", nombre="Tipo de piel")
