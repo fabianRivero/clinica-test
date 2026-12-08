@@ -308,7 +308,10 @@ class Command(BaseCommand):
             "--limit",
             type=int,
             default=1000,
-            help="Maximo de objetos borrados por corrida (0 = sin limite).",
+            help=(
+                "Maximo de candidatos procesados por corrida (0 = sin limite). "
+                "Un fallo de storage consume presupuesto sin borrar."
+            ),
         )
 
     # ---- helpers ---------------------------------------------------------
@@ -562,17 +565,17 @@ class Command(BaseCommand):
                 self.stdout.write("  - %s" % nombre)
 
         if not ejecutar:
+            planificados = total_candidatos - pendientes_por_limite
             self.stdout.write(
                 "Resumen (dry-run): %d objeto(s) serian borrados, %s"
-                % (total_candidatos, _bytes_humanos(total_bytes))
+                % (planificados, _bytes_humanos(total_bytes))
             )
             if pendientes_por_limite:
                 self.stdout.write(
                     self.style.WARNING(
                         "Con --limit=%d se borrarian %d de los %d candidatos; "
                         "%d quedan para la proxima corrida."
-                        % (limite, total_candidatos - pendientes_por_limite,
-                           total_candidatos, pendientes_por_limite)
+                        % (limite, planificados, total_candidatos, pendientes_por_limite)
                     )
                 )
             return

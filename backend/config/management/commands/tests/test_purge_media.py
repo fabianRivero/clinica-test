@@ -27,6 +27,7 @@ from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 os.environ.setdefault("DJANGO_USE_LOCAL_DB", "1")
@@ -501,6 +502,62 @@ class PurgeMediaTests(TestCase):
             self._clinico("--older-than-days=180")
 
         self.assertIn("ya no existen en el almacenamiento", salida.getvalue())
+
+    def test_s3_style_404_is_reported_as_absent(self):
+        """Against S3 a missing object raises botocore's ClientError, not
+        FileNotFoundError: that branch is the one that runs in production."""
+        foto = self._foto(dias=400)
+
+        class _ClientError(Exception):
+            def __init__(self, status):
+                super().__init__("Not Found")
+                self.response = {"ResponseMetadata": {"HTTPStatusCode": status}}
+
+        with mock.patch(
+            "django.core.files.storage.default_storage.size",
+            side_effect=_ClientError(404),
+        ):
+            salida = StringIO()
+            with redirect_stdout(salida):
+                self._clinico("--older-than-days=180")
+
+        self.assertIn("ya no existen en el almacenamiento", salida.getvalue())
+
+    def test_audit_annotation_fits_the_column(self):
+        """`denial_reason` is varchar(64): SQLite does not enforce it but
+        Postgres does, so the truncation has to be asserted here."""
+        foto = self._foto(dias=400)
+
+        class _Boom(Exception):
+            pass
+
+        with mock.patch(
+            "django.core.files.storage.default_storage.delete",
+            side_effect=_Boom("x" * 200),
+        ):
+            with redirect_stdout(StringIO()):
+                self._clinico("--older-than-days=180", "--execute")
+
+        audit = AuditLog.objects.filter(action="MEDIA_PURGED").first()
+        self.assertIsNotNone(audit)
+        self.assertTrue(audit.denial_reason.startswith("delete_failed:"))
+        self.assertLessEqual(len(audit.denial_reason), 64)
+        # The row and the object survive a failed deletion.
+        self.assertTrue(OperacionFoto.objects.filter(pk=foto.pk).exists())
+        self.assertTrue((self.tmp / foto.imagen.name).exists())
+
+    def test_dry_run_projects_the_limit(self):
+        """The dry-run has to project the same budget the execution uses."""
+        for kind in ("antes", "despues"):
+            self._foto(dias=400, kind=kind)
+
+        salida = StringIO()
+        with redirect_stdout(salida):
+            self._clinico("--older-than-days=180", "--limit=1")
+
+        texto = salida.getvalue()
+        self.assertIn("1 de los 2 candidatos", texto)
+        self.assertIn("1 quedan para la proxima corrida", texto)
 
     def test_limit_caps_the_number_of_deletions(self):
         primera = self._foto(dias=400, kind="antes")
