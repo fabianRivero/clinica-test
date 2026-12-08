@@ -17,10 +17,6 @@
 
   "eliminar_servicios": ["Cita de consulta"],
 
-  "renombrar_tratamientos": [
-    { "de": "Depilacion definitiva", "a": "Depilación láser" }
-  ],
-
   "sucursales": [
     {
       "nombre": "La Paz",
@@ -192,6 +188,18 @@
       "sector_descripcion": "Secciones de ficha clinica para servicios de depilacion y manchas.",
       "servicios": [
         { "tipo_servicio": "Tratamiento estetico", "precio_base": "750.00", "activo": true }
+      ]
+    },
+    {
+      "_comentario": "Comparte la ficha de depilacion con 'Depilacion laser' y con la oferta: la ficha se resuelve por SECTOR (DEP).",
+      "tipo_procedimiento": "Laser",
+      "proceso": "Depilacion definitiva",
+      "sector": "DEP",
+      "sector_nombre": "Depilacion",
+      "sector_orden": 1,
+      "sector_descripcion": "Secciones de ficha clinica para servicios de depilacion y manchas.",
+      "servicios": [
+        { "tipo_servicio": "Tratamiento estetico", "precio_base": "850.00", "activo": true }
       ]
     },
     {
