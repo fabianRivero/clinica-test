@@ -56,7 +56,76 @@
   "administradores_generales": [],
 
   "especialidades": [
-    { "nombre": "Dermatologia" }
+    { "nombre": "Dermatología laser" },
+    { "nombre": "Medicina estética" },
+    { "nombre": "Borrado de tatuajes" },
+    { "nombre": "Consulta médica" },
+    { "nombre": "Tratamiento de manchas" }
+  ],
+
+  "maquinaria": [
+    {
+      "_comentario": "Maquinaria sin 'sucursal' = global (la ve el admin general en todas).",
+      "nombre": "Laser diodo Alma",
+      "marca": "Alma",
+      "descripcion": "Equipo laser de diodo para depilacion definitiva.",
+      "cantidad_total": 2,
+      "sucursal": "La Paz"
+    },
+    {
+      "nombre": "Camilla electrica",
+      "marca": "Lemi",
+      "descripcion": "Camilla electrica multiposicion para procedimientos esteticos.",
+      "cantidad_total": 3,
+      "sucursal": "La Paz"
+    },
+    {
+      "nombre": "Equipo de ultrasonido",
+      "marca": "BTL",
+      "descripcion": "Equipo de ultrasonido focalizado para tratamientos esteticos.",
+      "cantidad_total": 1,
+      "sucursal": "La Paz"
+    },
+    {
+      "nombre": "Lampara lupa",
+      "marca": "Dazor",
+      "descripcion": "Lampara con lupa para procedimientos faciales.",
+      "cantidad_total": 4
+    },
+    {
+      "nombre": "Bano de parafina",
+      "marca": "Sibel",
+      "descripcion": "Equipo de bano de parafina para tratamientos de manos.",
+      "cantidad_total": 2
+    },
+    {
+      "nombre": "Radiofrecuencia",
+      "marca": "Alma",
+      "descripcion": "Equipo de radiofrecuencia para tratamientos de rejuvenecimiento.",
+      "cantidad_total": 2,
+      "sucursal": "La Paz"
+    },
+    {
+      "nombre": "Vaporizador facial",
+      "marca": "SilverFox",
+      "descripcion": "Vaporizador facial con ozono para limpieza profunda.",
+      "cantidad_total": 3,
+      "sucursal": "La Paz"
+    },
+    {
+      "nombre": "Criolipolisis",
+      "marca": "Coolsculpting",
+      "descripcion": "Equipo de criolipolisis para reduccion de grasa no invasiva.",
+      "cantidad_total": 1,
+      "sucursal": "La Paz"
+    },
+    {
+      "nombre": "Microdermoabrasion",
+      "marca": "DermaSweep",
+      "descripcion": "Equipo de microdermoabrasion para exfoliacion profunda.",
+      "cantidad_total": 2,
+      "sucursal": "La Paz"
+    }
   ],
 
   "especialistas": [
@@ -70,7 +139,7 @@
       "ci": "",
       "sucursal_base": "La Paz",
       "puede_abrir_fichas": true,
-      "especialidades": ["Dermatologia"]
+      "especialidades": ["Dermatología laser"]
     }
   ],
 

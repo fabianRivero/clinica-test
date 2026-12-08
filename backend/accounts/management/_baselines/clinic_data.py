@@ -65,6 +65,7 @@ from accounts.models import Rol, Usuario
 from catalogs.models import (
     GravedadAlergia,
     GrupoOpciones,
+    Maquinaria,
     OpcionCatalogo,
     ProcEstetico,
     ProcEsteticosTipo,
@@ -155,6 +156,7 @@ def build_plan(payload):
         "tratamientos": [],
         "grupos_opciones": [],
         "fichas": [],
+        "maquinaria": [],
         "alergias": {"tipos": [], "gravedades": [], "productos": []},
     }
 
@@ -456,6 +458,49 @@ def build_plan(payload):
         fichas.append({"proceso": proceso, "sector": sector, "secciones": sections})
     plan["fichas"] = fichas
 
+    # -- machinery ---------------------------------------------------
+    # An item without a branch is global (visible to the principal admin
+    # across branches); one with a branch is scoped to it.
+    maquinaria = []
+    for raw in payload.get("maquinaria") or []:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada maquinaria debe ser un objeto.")
+        nombre = _text(raw, "nombre")
+        if not nombre:
+            raise ClinicDataError("Falta 'nombre' en una maquinaria.")
+        cantidad = raw.get("cantidad_total", 1)
+        try:
+            cantidad = int(cantidad)
+        except (TypeError, ValueError):
+            raise ClinicDataError(
+                f"Maquinaria '{nombre}': 'cantidad_total' no es un numero entero."
+            )
+        if cantidad < 0:
+            raise ClinicDataError(
+                f"Maquinaria '{nombre}': 'cantidad_total' no puede ser negativo."
+            )
+        sucursal_nombre = _text(raw, "sucursal")
+        if sucursal_nombre:
+            existe = sucursal_nombre in branch_names or Sucursal.objects.filter(
+                nombre=sucursal_nombre
+            ).exists()
+            if not existe:
+                raise ClinicDataError(
+                    f"Maquinaria '{nombre}': la sucursal '{sucursal_nombre}' no esta "
+                    "declarada ni existe."
+                )
+        maquinaria.append(
+            {
+                "nombre": nombre,
+                "marca": _text(raw, "marca"),
+                "descripcion": _text(raw, "descripcion"),
+                "cantidad_total": cantidad,
+                "sucursal": sucursal_nombre or None,
+                "activo": bool(raw.get("activo", True)),
+            }
+        )
+    plan["maquinaria"] = maquinaria
+
     # -- allergy catalogs -------------------------------------------
     allergies_raw = payload.get("alergias") or {}
     if not isinstance(allergies_raw, dict):
@@ -558,6 +603,14 @@ def report_plan(plan):
         lines.append(
             f"    - {target}: {len(ficha['secciones'])} seccion(es), {total} campo(s)"
         )
+
+    if plan["maquinaria"]:
+        lines.append("  Maquinaria:")
+        for item in plan["maquinaria"]:
+            scope = item["sucursal"] or "global"
+            lines.append(
+                f"    - {item['nombre']} ({item['marca']}) | x{item['cantidad_total']} | {scope}"
+            )
 
     if plan["grupos_opciones"]:
         lines.append("  Grupos de opciones:")
@@ -713,6 +766,22 @@ def apply_plan(plan):
                     "activo": option["activo"],
                 },
             )
+
+    # -- machinery ---------------------------------------------------
+    for item in plan["maquinaria"]:
+        sucursal = branches.get(item["sucursal"]) if item["sucursal"] else None
+        if item["sucursal"] and sucursal is None:
+            sucursal = Sucursal.objects.filter(nombre=item["sucursal"]).first()
+        Maquinaria.objects.update_or_create(
+            nombre=item["nombre"],
+            sucursal=sucursal,
+            defaults={
+                "marca": item["marca"],
+                "descripcion": item["descripcion"],
+                "cantidad_total": item["cantidad_total"],
+                "activo": item["activo"],
+            },
+        )
 
     # -- allergy catalogs -------------------------------------------
     allergy_models = {

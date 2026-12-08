@@ -19,6 +19,7 @@ from accounts.models import Rol, Usuario
 from catalogs.models import (
     GravedadAlergia,
     GrupoOpciones,
+    Maquinaria,
     OpcionCatalogo,
     ProcEstetico,
     ProcEsteticosTipo,
@@ -497,6 +498,55 @@ class LoadClinicDataTests(TestCase):
                 for campo in seccion["campos"]
             ]
             self.assertEqual(campos, declarados)
+
+    def test_maquinaria_block_creates_global_and_branch_scoped_items(self):
+        """A machinery item without a branch is global; with one, it is scoped."""
+        payload = _payload()
+        payload["maquinaria"] = [
+            {
+                "nombre": "Laser diodo Alma",
+                "marca": "Alma",
+                "descripcion": "Equipo laser de diodo.",
+                "cantidad_total": 2,
+                "sucursal": "Sede Central",
+            },
+            {
+                "nombre": "Lampara lupa",
+                "marca": "Dazor",
+                "cantidad_total": 4,
+            },
+        ]
+        _run(payload)
+
+        scoped = Maquinaria.objects.get(nombre="Laser diodo Alma")
+        self.assertEqual(scoped.sucursal, Sucursal.objects.get(nombre="Sede Central"))
+        self.assertEqual(scoped.cantidad_total, 2)
+        self.assertEqual(scoped.marca, "Alma")
+        self.assertTrue(scoped.activo)
+
+        global_item = Maquinaria.objects.get(nombre="Lampara lupa")
+        self.assertIsNone(global_item.sucursal)
+        self.assertEqual(global_item.cantidad_total, 4)
+
+    def test_maquinaria_with_a_negative_quantity_is_rejected(self):
+        payload = _payload()
+        payload["maquinaria"] = [{"nombre": "Equipo roto", "cantidad_total": -1}]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+        self.assertEqual(Maquinaria.objects.count(), 0)
+
+    def test_maquinaria_pointing_to_an_unknown_branch_is_rejected(self):
+        payload = _payload()
+        payload["maquinaria"] = [
+            {"nombre": "Equipo", "cantidad_total": 1, "sucursal": "Sucursal Fantasma"}
+        ]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+        self.assertEqual(Maquinaria.objects.count(), 0)
 
     def test_group_declared_only_in_the_database_keeps_its_link(self):
         """A file that omits an existing group must not wipe the link."""
