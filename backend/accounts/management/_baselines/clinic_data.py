@@ -379,6 +379,32 @@ def build_plan(payload):
         group_codes.add(codigo)
     plan["grupos_opciones"] = groups
 
+    # -- catalog surgery ---------------------------------------------
+    # Remove a service (its menu rows go with it) and rename a treatment in
+    # place, so the medical-record template attached to it survives. The
+    # rename map is needed by the fichas below: they may name the treatment
+    # by its old name or its new one.
+    eliminar_servicios = []
+    for nombre in payload.get("eliminar_servicios") or []:
+        nombre = str(nombre).strip()
+        if not nombre:
+            raise ClinicDataError("'eliminar_servicios' no admite nombres vacios.")
+        if nombre not in eliminar_servicios:
+            eliminar_servicios.append(nombre)
+    plan["eliminar_servicios"] = eliminar_servicios
+
+    renombrar = []
+    for raw in payload.get("renombrar_tratamientos") or []:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada 'renombrar_tratamientos' debe ser un objeto.")
+        origen = _text(raw, "de")
+        destino = _text(raw, "a")
+        if not origen or not destino:
+            raise ClinicDataError("'renombrar_tratamientos' necesita 'de' y 'a'.")
+        renombrar.append({"de": origen, "a": destino})
+    plan["renombrar_tratamientos"] = renombrar
+    renombres = {item["de"]: item["a"] for item in renombrar}
+
     # -- medical-record templates ----------------------------------
     fichas_raw = payload.get("fichas") or []
     if not isinstance(fichas_raw, list):
@@ -393,7 +419,10 @@ def build_plan(payload):
         if not proceso and not sector:
             raise ClinicDataError("Cada ficha necesita 'proceso' o 'sector'.")
         if proceso and proceso not in declared_processes:
-            if not ProcEstetico.objects.filter(proceso=proceso).exists():
+            # A treatment that is about to be renamed counts as declared.
+            if proceso in renombres:
+                pass
+            elif not ProcEstetico.objects.filter(proceso=proceso).exists():
                 raise ClinicDataError(
                     f"La ficha referencia el proceso '{proceso}', que no esta "
                     "declarado en 'tratamientos' ni existe en la base."
@@ -505,29 +534,6 @@ def build_plan(payload):
             }
         )
     plan["maquinaria"] = maquinaria
-
-    # -- catalog surgery ---------------------------------------------
-    # Remove a service (its menu rows go with it) and rename a treatment in
-    # place, so the medical-record template attached to it survives.
-    eliminar_servicios = []
-    for nombre in payload.get("eliminar_servicios") or []:
-        nombre = str(nombre).strip()
-        if not nombre:
-            raise ClinicDataError("'eliminar_servicios' no admite nombres vacios.")
-        if nombre not in eliminar_servicios:
-            eliminar_servicios.append(nombre)
-    plan["eliminar_servicios"] = eliminar_servicios
-
-    renombrar = []
-    for raw in payload.get("renombrar_tratamientos") or []:
-        if not isinstance(raw, dict):
-            raise ClinicDataError("Cada 'renombrar_tratamientos' debe ser un objeto.")
-        origen = _text(raw, "de")
-        destino = _text(raw, "a")
-        if not origen or not destino:
-            raise ClinicDataError("'renombrar_tratamientos' necesita 'de' y 'a'.")
-        renombrar.append({"de": origen, "a": destino})
-    plan["renombrar_tratamientos"] = renombrar
 
     # -- tablets ------------------------------------------------------
     kiosks = []
@@ -763,6 +769,31 @@ def apply_plan(plan):
             is_superuser=True,
         )
 
+    # -- catalog surgery ---------------------------------------------
+    # The rename runs BEFORE the treatments below: they are matched by name,
+    # so renaming first is what lets the file replace an existing treatment
+    # instead of creating a second one next to it.
+    for item in plan["renombrar_tratamientos"]:
+        proc = ProcEstetico.objects.filter(proceso=item["de"]).first()
+        if proc is None:
+            raise ClinicDataError(
+                f"No se puede renombrar '{item['de']}': el tratamiento no existe."
+            )
+        if ProcEstetico.objects.filter(proceso=item["a"]).exclude(pk=proc.pk).exists():
+            raise ClinicDataError(
+                f"No se puede renombrar '{item['de']}': '{item['a']}' ya existe."
+            )
+        proc.proceso = item["a"]
+        proc.save(update_fields=["proceso", "updated_at"])
+
+    for nombre in plan["eliminar_servicios"]:
+        tipo = TipoServicio.objects.filter(tipo=nombre).first()
+        if tipo is None:
+            continue
+        # The menu rows point at the service with PROTECT: remove them first.
+        ServicioConfig.objects.filter(tipo_servicio_id=tipo.pk).delete()
+        tipo.delete()
+
     # -- catalogs ---------------------------------------------------
     for nombre in plan["especialidades"]:
         Especialidad.objects.get_or_create(nombre=nombre)
@@ -872,29 +903,6 @@ def apply_plan(plan):
             },
         )
 
-    # -- catalog surgery ---------------------------------------------
-    # The rename runs first: the treatments below are matched by name.
-    for item in plan["renombrar_tratamientos"]:
-        proc = ProcEstetico.objects.filter(proceso=item["de"]).first()
-        if proc is None:
-            raise ClinicDataError(
-                f"No se puede renombrar '{item['de']}': el tratamiento no existe."
-            )
-        if ProcEstetico.objects.filter(proceso=item["a"]).exclude(pk=proc.pk).exists():
-            raise ClinicDataError(
-                f"No se puede renombrar '{item['de']}': '{item['a']}' ya existe."
-            )
-        proc.proceso = item["a"]
-        proc.save(update_fields=["proceso", "updated_at"])
-
-    for nombre in plan["eliminar_servicios"]:
-        tipo = TipoServicio.objects.filter(tipo=nombre).first()
-        if tipo is None:
-            continue
-        # The menu rows point at the service with PROTECT: remove them first.
-        ServicioConfig.objects.filter(tipo_servicio_id=tipo.pk).delete()
-        tipo.delete()
-
     # -- tablets ------------------------------------------------------
     for item in plan["kiosks"]:
         sucursal = branches.get(item["sucursal"]) if item["sucursal"] else None
@@ -948,13 +956,19 @@ def apply_plan(plan):
     procedure_sectors = {
         treatment["proceso"]: treatment["sector"] for treatment in plan["tratamientos"]
     }
+    renombres = {
+        item["de"]: item["a"] for item in plan["renombrar_tratamientos"]
+    }
     for ficha in plan["fichas"]:
+        # A ficha may name the treatment by its old name (it is renamed
+        # above) or by its new one.
+        nombre_proc = renombres.get(ficha["proceso"], ficha["proceso"])
         # The procedure may already exist in the database even when the file
         # does not declare the treatments, so resolve it from there too.
-        proc = procedures.get(ficha["proceso"])
-        if proc is None and ficha["proceso"]:
-            proc = ProcEstetico.objects.filter(proceso=ficha["proceso"]).first()
-        sector_code = ficha["sector"] or procedure_sectors.get(ficha["proceso"], "")
+        proc = procedures.get(nombre_proc)
+        if proc is None and nombre_proc:
+            proc = ProcEstetico.objects.filter(proceso=nombre_proc).first()
+        sector_code = ficha["sector"] or procedure_sectors.get(nombre_proc, "")
         if not sector_code and proc is not None:
             servicio = ServicioConfig.objects.filter(
                 proc_estetico_id=proc.pk, sector__isnull=False

@@ -580,17 +580,23 @@ class LoadClinicDataTests(TestCase):
         self.assertEqual(TabletKiosko.objects.count(), 0)
 
     def test_eliminar_servicios_removes_the_service_and_its_rows(self):
-        _run(_payload())
-        self.assertTrue(TipoServicio.objects.filter(tipo="Tratamiento estetico").exists())
+        """A service the file does not declare is removed with its menu rows."""
+        tipo = TipoServicio.objects.create(tipo="Cita de consulta")
+        ServicioConfig.objects.create(tipo_servicio=tipo, precio_base=Decimal("120.00"))
 
         payload = _payload()
-        payload["eliminar_servicios"] = ["Tratamiento estetico"]
+        payload["eliminar_servicios"] = ["Cita de consulta"]
         _run(payload)
 
-        self.assertFalse(TipoServicio.objects.filter(tipo="Tratamiento estetico").exists())
-        self.assertEqual(ServicioConfig.objects.count(), 0)
+        self.assertFalse(TipoServicio.objects.filter(tipo="Cita de consulta").exists())
+        self.assertEqual(
+            ServicioConfig.objects.filter(tipo_servicio__tipo="Cita de consulta").count(), 0
+        )
+        # The service the file does declare survives.
+        self.assertTrue(TipoServicio.objects.filter(tipo="Tratamiento estetico").exists())
 
     def test_renombrar_tratamientos_keeps_its_ficha_and_price(self):
+        """Renaming in place: the file declares the NEW name."""
         _run(_payload())
         proc = ProcEstetico.objects.get(proceso="Depilacion definitiva")
         section = FichaSeccion.objects.get(proc_estetico=proc, codigo="PUNTO_D")
@@ -599,14 +605,20 @@ class LoadClinicDataTests(TestCase):
         payload["renombrar_tratamientos"] = [
             {"de": "Depilacion definitiva", "a": "Depilacion laser"}
         ]
+        payload["tratamientos"][0]["proceso"] = "Depilacion laser"
+        payload["tratamientos"][0]["servicios"][0]["precio_base"] = "750.00"
         _run(payload)
 
         proc.refresh_from_db()
         self.assertEqual(proc.proceso, "Depilacion laser")
+        # The old name is gone and the new one exists exactly once: no
+        # duplicate was created next to the renamed treatment.
+        self.assertFalse(ProcEstetico.objects.filter(proceso="Depilacion definitiva").exists())
+        self.assertEqual(ProcEstetico.objects.filter(proceso="Depilacion laser").count(), 1)
         section.refresh_from_db()
         self.assertEqual(section.proc_estetico, proc)
         self.assertEqual(
-            ServicioConfig.objects.get(proc_estetico=proc).precio_base, Decimal("850.00")
+            ServicioConfig.objects.get(proc_estetico=proc).precio_base, Decimal("750.00")
         )
 
     def test_renombrar_tratamientos_rejects_an_unknown_source(self):
