@@ -14,9 +14,9 @@
     "prioridad sobre el tratamiento): DEP -> ficha de depilacion (13 campos),",
     "MAN -> ficha de manchas (13), TAT -> ficha de tatuajes (9)."
   ],
-
-  "eliminar_servicios": ["Cita de consulta"],
-
+  "eliminar_servicios": [
+    "Cita de consulta"
+  ],
   "sucursales": [
     {
       "nombre": "La Paz",
@@ -56,7 +56,6 @@
       ]
     }
   ],
-
   "kiosks": [
     {
       "_comentario": "La clave de cada tablet se genera en el servidor; no va en el repo.",
@@ -71,15 +70,23 @@
       "sucursal": "Cochabamba"
     }
   ],
-
   "especialidades": [
-    { "nombre": "Dermatología laser" },
-    { "nombre": "Medicina estética" },
-    { "nombre": "Borrado de tatuajes" },
-    { "nombre": "Consulta médica" },
-    { "nombre": "Tratamiento de manchas" }
+    {
+      "nombre": "Dermatología laser"
+    },
+    {
+      "nombre": "Medicina estética"
+    },
+    {
+      "nombre": "Borrado de tatuajes"
+    },
+    {
+      "nombre": "Consulta médica"
+    },
+    {
+      "nombre": "Tratamiento de manchas"
+    }
   ],
-
   "especialistas": [
     {
       "_comentario": "Un especialista por profesional. 'especialidades' son nombres de 'especialidades'.",
@@ -173,11 +180,11 @@
       ]
     }
   ],
-
   "tipos_procedimiento": [
-    { "tipo": "Laser" }
+    {
+      "tipo": "Laser"
+    }
   ],
-
   "tratamientos": [
     {
       "tipo_procedimiento": "Laser",
@@ -187,7 +194,11 @@
       "sector_orden": 1,
       "sector_descripcion": "Secciones de ficha clinica para servicios de depilacion y manchas.",
       "servicios": [
-        { "tipo_servicio": "Tratamiento estetico", "precio_base": "750.00", "activo": true }
+        {
+          "tipo_servicio": "Tratamiento estetico",
+          "precio_base": "750.00",
+          "activo": true
+        }
       ]
     },
     {
@@ -199,7 +210,11 @@
       "sector_orden": 1,
       "sector_descripcion": "Secciones de ficha clinica para servicios de depilacion y manchas.",
       "servicios": [
-        { "tipo_servicio": "Tratamiento estetico", "precio_base": "850.00", "activo": true }
+        {
+          "tipo_servicio": "Tratamiento estetico",
+          "precio_base": "850.00",
+          "activo": true
+        }
       ]
     },
     {
@@ -210,7 +225,11 @@
       "sector_orden": 1,
       "sector_descripcion": "Secciones de ficha clinica para servicios de depilacion y manchas.",
       "servicios": [
-        { "tipo_servicio": "Tratamiento estetico", "precio_base": "1400.00", "activo": true }
+        {
+          "tipo_servicio": "Tratamiento estetico",
+          "precio_base": "1400.00",
+          "activo": true
+        }
       ]
     },
     {
@@ -221,7 +240,11 @@
       "sector_orden": 2,
       "sector_descripcion": "Secciones de ficha clinica para servicios especializados en manchas.",
       "servicios": [
-        { "tipo_servicio": "Tratamiento estetico", "precio_base": "300.00", "activo": true }
+        {
+          "tipo_servicio": "Tratamiento estetico",
+          "precio_base": "300.00",
+          "activo": true
+        }
       ]
     },
     {
@@ -232,7 +255,11 @@
       "sector_orden": 2,
       "sector_descripcion": "Secciones de ficha clinica para servicios especializados en manchas.",
       "servicios": [
-        { "tipo_servicio": "Tratamiento estetico", "precio_base": "380.00", "activo": true }
+        {
+          "tipo_servicio": "Tratamiento estetico",
+          "precio_base": "380.00",
+          "activo": true
+        }
       ]
     },
     {
@@ -243,7 +270,11 @@
       "sector_orden": 2,
       "sector_descripcion": "Secciones de ficha clinica para servicios especializados en manchas.",
       "servicios": [
-        { "tipo_servicio": "Tratamiento estetico", "precio_base": "100.00", "activo": true }
+        {
+          "tipo_servicio": "Tratamiento estetico",
+          "precio_base": "100.00",
+          "activo": true
+        }
       ]
     },
     {
@@ -254,11 +285,14 @@
       "sector_orden": 3,
       "sector_descripcion": "Secciones de ficha clinica para servicios de borrado de tatuajes.",
       "servicios": [
-        { "tipo_servicio": "Tratamiento estetico", "precio_base": "650.00", "activo": true }
+        {
+          "tipo_servicio": "Tratamiento estetico",
+          "precio_base": "650.00",
+          "activo": true
+        }
       ]
     }
   ],
-
   "maquinaria": [
     {
       "_comentario": "Maquinaria sin 'sucursal' = global (la ve el admin general en todas).",
@@ -323,6 +357,26 @@
       "sucursal": "La Paz"
     }
   ],
+  "grupos_opciones": [
+    {
+      "_comentario": "La opcion 'No registrado' es el default honesto de las condiciones clinicas: nadie lo confirmo.",
+      "codigo": "SI_NO",
+      "nombre": "Si / No",
+      "opciones": [
+        { "codigo": "SI", "nombre": "Si", "valor": "Si", "orden": 1 },
+        { "codigo": "NO", "nombre": "No", "valor": "No", "orden": 2 },
+        { "codigo": "NO_REGISTRADO", "nombre": "No registrado", "valor": "No registrado", "orden": 3 }
+      ]
+    },
+    {
+      "codigo": "PROFUNDIDAD_TATUAJE",
+      "nombre": "Profundidad del tatuaje",
+      "opciones": [
+        { "codigo": "SUPERFICIAL", "nombre": "Superficial", "valor": "Superficial", "orden": 1 },
+        { "codigo": "PROFUNDA", "nombre": "Profunda", "valor": "Profunda", "orden": 2 }
+      ]
+    }
+  ],
 
   "fichas": [
     {
@@ -333,19 +387,93 @@
           "nombre": "Evaluacion previa a la depilacion",
           "orden": 1,
           "campos": [
-            { "codigo": "BRONCEADO", "etiqueta": "Bronceado", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "ISOTRETINOINA", "etiqueta": "Isotretinoina", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "DESODORANTES", "etiqueta": "Desodorantes", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "INFLAMATORIOS", "etiqueta": "Antiinflamatorios", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "TIPO_DEPILACION", "etiqueta": "Tipo de depilacion", "tipo_campo": "TEXTO" },
-            { "codigo": "DESORDEN_HORMONAL", "etiqueta": "Desorden hormonal", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "DIABETES_METFORMINA", "etiqueta": "Diabetes (Metformina)", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "HIPOTIROIDISMO", "etiqueta": "Hipotiroidismo", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "KETOCONAZOL", "etiqueta": "Ketoconazol", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "DIURETICOS", "etiqueta": "Diureticos", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "TIPO_VELLO", "etiqueta": "Tipo de vello", "tipo_campo": "TEXTO" },
-            { "codigo": "COLOR_VELLO", "etiqueta": "Color", "tipo_campo": "TEXTO" },
-            { "codigo": "GROSOR_VELLO", "etiqueta": "Grosor", "tipo_campo": "TEXTO" }
+            {
+              "codigo": "BRONCEADO",
+              "etiqueta": "Bronceado",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "ISOTRETINOINA",
+              "etiqueta": "Isotretinoina",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "DESODORANTES",
+              "etiqueta": "Desodorantes",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "INFLAMATORIOS",
+              "etiqueta": "Antiinflamatorios",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "TIPO_DEPILACION",
+              "etiqueta": "Tipo de depilacion",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "DESORDEN_HORMONAL",
+              "etiqueta": "Desorden hormonal",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "DIABETES_METFORMINA",
+              "etiqueta": "Diabetes (Metformina)",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "HIPOTIROIDISMO",
+              "etiqueta": "Hipotiroidismo",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "KETOCONAZOL",
+              "etiqueta": "Ketoconazol",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "DIURETICOS",
+              "etiqueta": "Diureticos",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "TIPO_VELLO",
+              "etiqueta": "Tipo de vello",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "COLOR_VELLO",
+              "etiqueta": "Color",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "GROSOR_VELLO",
+              "etiqueta": "Grosor",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            }
           ]
         }
       ]
@@ -358,19 +486,93 @@
           "nombre": "Evaluacion previa al tratamiento de manchas",
           "orden": 1,
           "campos": [
-            { "codigo": "BRONCEADO", "etiqueta": "Bronceado", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "ISOTRETINOINA", "etiqueta": "Isotretinoina", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "DESODORANTES", "etiqueta": "Desodorantes", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "INFLAMATORIOS", "etiqueta": "Antiinflamatorios", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "TIPO_DEPILACION", "etiqueta": "Tipo de depilacion", "tipo_campo": "TEXTO" },
-            { "codigo": "DESORDEN_HORMONAL", "etiqueta": "Desorden hormonal", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "DIABETES_METFORMINA", "etiqueta": "Diabetes (Metformina)", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "HIPOTIROIDISMO", "etiqueta": "Hipotiroidismo", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "KETOCONAZOL", "etiqueta": "Ketoconazol", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "DIURETICOS", "etiqueta": "Diureticos", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "TIPO_VELLO", "etiqueta": "Tipo de vello", "tipo_campo": "TEXTO" },
-            { "codigo": "COLOR_VELLO", "etiqueta": "Color", "tipo_campo": "TEXTO" },
-            { "codigo": "GROSOR_VELLO", "etiqueta": "Grosor", "tipo_campo": "TEXTO" }
+            {
+              "codigo": "BRONCEADO",
+              "etiqueta": "Bronceado",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "ISOTRETINOINA",
+              "etiqueta": "Isotretinoina",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "DESODORANTES",
+              "etiqueta": "Desodorantes",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "INFLAMATORIOS",
+              "etiqueta": "Antiinflamatorios",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "TIPO_DEPILACION",
+              "etiqueta": "Tipo de depilacion",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "DESORDEN_HORMONAL",
+              "etiqueta": "Desorden hormonal",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "DIABETES_METFORMINA",
+              "etiqueta": "Diabetes (Metformina)",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "HIPOTIROIDISMO",
+              "etiqueta": "Hipotiroidismo",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "KETOCONAZOL",
+              "etiqueta": "Ketoconazol",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "DIURETICOS",
+              "etiqueta": "Diureticos",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO_REGISTRADO"
+            },
+            {
+              "codigo": "TIPO_VELLO",
+              "etiqueta": "Tipo de vello",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "COLOR_VELLO",
+              "etiqueta": "Color",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "GROSOR_VELLO",
+              "etiqueta": "Grosor",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            }
           ]
         }
       ]
@@ -383,39 +585,107 @@
           "nombre": "Evaluacion previa al borrado de tatuajes",
           "orden": 1,
           "campos": [
-            { "codigo": "TIEMPO_ANTIGUEDAD", "etiqueta": "Tiempo de antiguedad", "tipo_campo": "TEXTO" },
-            { "codigo": "PROFUNDIDAD_TATUAJE", "etiqueta": "Profundidad del tatuaje", "tipo_campo": "SELECCION", "grupo_opciones": "PROFUNDIDAD_TATUAJE" },
-            { "codigo": "COLOR_TATUAJE", "etiqueta": "Color del tatuaje", "tipo_campo": "TEXTO" },
-            { "codigo": "TIPO_CICATRIZACION", "etiqueta": "Tipo de cicatrizacion", "tipo_campo": "TEXTO" },
-            { "codigo": "PROTECTOR_SOLAR", "etiqueta": "Protector solar", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO" },
-            { "codigo": "OTROS_CUIDADOS", "etiqueta": "Otros cuidados", "tipo_campo": "TEXTO" },
-            { "codigo": "TIPO_COLOR_PIEL", "etiqueta": "Tipo de color de piel", "tipo_campo": "TEXTO" },
-            { "codigo": "AREA_CORPORAL", "etiqueta": "Area corporal", "tipo_campo": "TEXTO" },
-            { "codigo": "AREA_FACIAL", "etiqueta": "Area facial", "tipo_campo": "TEXTO" }
+            {
+              "codigo": "TIEMPO_ANTIGUEDAD",
+              "etiqueta": "Tiempo de antiguedad",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "PROFUNDIDAD_TATUAJE",
+              "etiqueta": "Profundidad del tatuaje",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "PROFUNDIDAD_TATUAJE",
+              "opcionDefecto": "SUPERFICIAL"
+            },
+            {
+              "codigo": "COLOR_TATUAJE",
+              "etiqueta": "Color del tatuaje",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "TIPO_CICATRIZACION",
+              "etiqueta": "Tipo de cicatrizacion",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "PROTECTOR_SOLAR",
+              "etiqueta": "Protector solar",
+              "tipo_campo": "SELECCION",
+              "grupo_opciones": "SI_NO",
+              "opcionDefecto": "NO"
+            },
+            {
+              "codigo": "OTROS_CUIDADOS",
+              "etiqueta": "Otros cuidados",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "TIPO_COLOR_PIEL",
+              "etiqueta": "Tipo de color de piel",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "AREA_CORPORAL",
+              "etiqueta": "Area corporal",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            },
+            {
+              "codigo": "AREA_FACIAL",
+              "etiqueta": "Area facial",
+              "tipo_campo": "TEXTO",
+              "valorDefectoTexto": "Sin especificar"
+            }
           ]
         }
       ]
     }
   ],
-
   "alergias": {
     "_comentario": "El seed NO carga estos catalogos y la ficha clinica los necesita. Llenalos con los productos/tipos que la clinica maneja.",
     "tipos": [
-      { "nombre": "Medicamento" },
-      { "nombre": "Cosmético" },
-      { "nombre": "Alimento" },
-      { "nombre": "Material" }
+      {
+        "nombre": "Medicamento"
+      },
+      {
+        "nombre": "Cosmético"
+      },
+      {
+        "nombre": "Alimento"
+      },
+      {
+        "nombre": "Material"
+      }
     ],
     "gravedades": [
-      { "nombre": "Leve" },
-      { "nombre": "Moderada" },
-      { "nombre": "Severa" }
+      {
+        "nombre": "Leve"
+      },
+      {
+        "nombre": "Moderada"
+      },
+      {
+        "nombre": "Severa"
+      }
     ],
     "productos": [
-      { "nombre": "Latex" },
-      { "nombre": "Acetona" },
-      { "nombre": "Alcohol" },
-      { "nombre": "Iodo" }
+      {
+        "nombre": "Latex"
+      },
+      {
+        "nombre": "Acetona"
+      },
+      {
+        "nombre": "Alcohol"
+      },
+      {
+        "nombre": "Iodo"
+      }
     ]
   }
 }
