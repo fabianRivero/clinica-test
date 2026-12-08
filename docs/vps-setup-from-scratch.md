@@ -634,6 +634,56 @@ sudo -u www-data env/bin/python manage.py shell -c "from accounts.models import 
 
 ---
 
+### 5.4. Cargar los datos REALES de la clínica
+
+> El `seed_client_baseline` deja un catálogo **demo**: tres tratamientos de
+> ejemplo con precios de muestra, y **cero** fichas médicas y catálogos de
+> alergia. Los precios, las sedes, los especialistas y las fichas hay que
+> cargarlos con los datos reales de la clínica.
+
+`load_clinic_data` hace eso desde un archivo JSON, de forma idempotente:
+
+```bash
+# 1. Copiar la plantilla al servidor y editarla con los datos reales
+sudo install -d -m 750 /var/lib/clinica
+sudo install -o deploy -g www-data -m 640 docs/datos-clinica-plantilla.json \
+  /var/lib/clinica/clinica.json
+sudo nano /var/lib/clinica/clinica.json
+
+# 2. Dry-run: valida el archivo ENTERO e imprime el plan. No escribe nada.
+cd /var/www/clinica/backend
+sudo -u www-data env/bin/python manage.py load_clinic_data \
+  --file /var/lib/clinica/clinica.json
+
+# 3. Aplicar
+sudo -u www-data env/bin/python manage.py load_clinic_data \
+  --file /var/lib/clinica/clinica.json --execute
+```
+
+**Qué carga:**
+
+| Bloque | Qué crea |
+|---|---|
+| `sucursales` | `Sucursal` + sus administradores. La sucursal con `es_principal: true` queda como la principal y las demás quedan degradadas |
+| `administradores_generales` | `Usuario` con rol `ADMIN_PRINCIPAL`, sin sucursal |
+| `especialidades` / `especialistas` | `Especialidad`, `Especialista` (con `ci`, `telefono`, `sucursal_base`) y sus `EspecialistaEspecialidad` |
+| `tipos_procedimiento` / `tratamientos` | `ProcEsteticosTipo`, `ProcEstetico`, `Sector` y `ServicioConfig` (el precio del tratamiento) |
+| `grupos_opciones` | `GrupoOpciones` + `OpcionCatalogo` (respuestas de un `SELECCION`) |
+| `fichas` | `FichaSeccion` + `FichaCampo`: los campos que pide la ficha médica de cada tratamiento |
+| `alergias` | `TipoAlergia`, `GravedadAlergia`, `ProductoAlergia` (los catálogos que el seed **no** carga) |
+
+**Reglas del comando:**
+
+- **Dry-run por defecto.** Sin `--execute` solo valida e informa. Es lo mismo que hace `purge_media`.
+- **Valida todo antes de escribir.** Rol desconocido, tipo de campo inválido, email mal formado, precio negativo, dos sucursales principales o una ficha que apunta a un tratamiento inexistente → error claro y **cero** escrituras.
+- **Es idempotente.** Cada escritura es un `update_or_create` sobre la clave natural: volver a correrlo reconcilia en vez de duplicar.
+- **Todo en una transacción.** O se carga el archivo entero, o no se carga nada.
+- **El archivo NO lleva contraseñas.** Las cuentas nuevas nacen con password inutilizable y `must_change_password=True`; el administrador general emite una clave temporal desde `/admin/` y la entrega por un canal seguro (ver 11.1).
+
+Los tipos de campo válidos de `FichaCampo.tipo_campo` son `TEXTO`, `NUMERO`, `FECHA`, `BOOLEANO`, `SELECCION` y `MULTISELECCION`.
+
+---
+
 ## 6. Frontend
 
 ```bash
