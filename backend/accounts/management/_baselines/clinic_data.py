@@ -1,0 +1,813 @@
+"""Load a clinic's real baseline from a JSON data file.
+
+``seed_client_baseline`` ships a *demo* catalog: three sample treatments
+with placeholder prices, a sample admin and no medical-record templates.
+A real clinic needs its own menu, its own staff and its own medical-record
+templates per treatment.
+
+This module reconciles that baseline from a JSON file, so the clinic data
+can be reviewed as a document before it touches the database::
+
+    python manage.py load_clinic_data --file /var/lib/clinica/clinica.json
+
+That is a dry run: the whole file is validated and the plan is printed.
+Add ``--execute`` to write. Every write is an ``update_or_create`` on the
+natural key, so re-running reconciles instead of duplicating, and the whole
+load runs inside one transaction owned by the command.
+
+The file never carries passwords. New accounts are created with an unusable
+password and ``must_change_password=True``; the principal administrator
+issues a temporary password from the admin panel and hands it over out of
+band. See ``docs/vps-setup-from-scratch.md`` (seccion 11.1).
+
+Data file shape (every top-level key is optional)::
+
+    {
+      "sucursales": [
+        {"nombre": "Sede Central", "ciudad": "La Paz",
+         "direccion": "Av. Siempre Viva 742", "es_principal": true,
+         "administradores": [{"username": "admin.central",
+                              "primer_nombre": "Nataly",
+                              "apellido_paterno": "Ferrufino",
+                              "email": "admin@aestheticandclinic.com"}]}
+      ],
+      "administradores_generales": [{"username": "admin.general", "...": "..."}],
+      "especialidades": [{"nombre": "Dermatologia"}],
+      "especialistas": [{"username": "dr.martinez",
+                          "sucursal_base": "Sede Central",
+                          "especialidades": ["Dermatologia"]}],
+      "tipos_procedimiento": [{"tipo": "Laser"}],
+      "tratamientos": [{"tipo_procedimiento": "Laser",
+                         "proceso": "Depilacion definitiva",
+                         "sector": "DEP", "sector_nombre": "Depilacion",
+                         "servicios": [{"tipo_servicio": "Tratamiento estetico",
+                                         "precio_base": "850.00"}]}],
+      "grupos_opciones": [{"codigo": "SI_NO", "nombre": "Si/No",
+                           "opciones": [{"codigo": "SI", "nombre": "Si"}]}],
+      "fichas": [{"proceso": "Depilacion definitiva",
+                  "secciones": [{"codigo": "PUNTO_D", "nombre": "...",
+                                 "campos": [{"codigo": "TIPO_DEPILACION",
+                                             "etiqueta": "Tipo de depilacion",
+                                             "tipo_campo": "TEXTO"}]}]}],
+      "alergias": {"tipos": [{"nombre": "Cosmetico"}],
+                   "gravedades": [{"nombre": "Leve"}],
+                   "productos": [{"nombre": "Latex"}]}
+    }
+"""
+
+import json
+import os
+from decimal import Decimal, InvalidOperation
+
+from django.core.validators import validate_email
+
+from accounts.models import Rol, Usuario
+from catalogs.models import (
+    GravedadAlergia,
+    GrupoOpciones,
+    OpcionCatalogo,
+    ProcEstetico,
+    ProcEsteticosTipo,
+    ProductoAlergia,
+    Sector,
+    ServicioConfig,
+    Sucursal,
+    TipoAlergia,
+    TipoServicio,
+)
+from clinical.models import FichaCampo, FichaSeccion
+from staff.models import Especialidad, Especialista, EspecialistaEspecialidad
+
+
+class ClinicDataError(ValueError):
+    """Raised when the clinic data file is invalid.
+
+    The management command translates it into a ``CommandError`` before
+    any row is written.
+    """
+
+
+#: Roles the clinic can hold. ``Rol.rol`` is a free-text column, so the
+#: loader validates against this list instead of trusting the file.
+CANONICAL_ROLES = ("ADMIN_PRINCIPAL", "ADMIN_SUCURSAL", "TRABAJADOR", "CLIENTE")
+
+#: ``FichaCampo.tipo_campo`` accepts the code or the human label.
+FIELD_TYPES = {}
+for _code, _label in FichaCampo.TipoCampo.choices:
+    FIELD_TYPES[_code.upper()] = _code
+    FIELD_TYPES[_label.upper()] = _code
+
+
+def _text(entry, key, default=""):
+    """Return a trimmed string field, treating ``None`` as the default."""
+    value = entry.get(key, default)
+    if value is None:
+        return default
+    return str(value).strip()
+
+
+def _decimal(entry, key, context):
+    """Return a non-negative decimal field or raise with a precise message."""
+    raw = entry.get(key)
+    if raw is None or raw == "":
+        raise ClinicDataError(f"{context}: falta '{key}'.")
+    try:
+        value = Decimal(str(raw))
+    except (InvalidOperation, ValueError):
+        raise ClinicDataError(f"{context}: '{key}' no es un numero valido ({raw!r}).")
+    if value < 0:
+        raise ClinicDataError(f"{context}: '{key}' no puede ser negativo ({raw!r}).")
+    return value
+
+
+def read_payload(path):
+    if not os.path.isfile(path):
+        raise ClinicDataError(f"No existe el archivo de datos: {path}")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except json.JSONDecodeError as exc:
+        raise ClinicDataError(f"El archivo {path} no es JSON valido: {exc}")
+    except OSError as exc:
+        raise ClinicDataError(f"No se pudo leer {path}: {exc}")
+    if not isinstance(payload, dict):
+        raise ClinicDataError("El archivo de datos debe contener un objeto JSON en la raiz.")
+    return payload
+
+# ------------------------------------------------------------------
+# Validation -> plan
+# ------------------------------------------------------------------
+
+
+def build_plan(payload):
+    """Validate the whole file and return the reconciled plan.
+
+    Every check that can fail runs here, before a single row is
+    written, so a bad file never leaves half a clinic behind.
+    """
+    plan = {
+        "sucursales": [],
+        "administradores": [],
+        "administradores_generales": [],
+        "especialidades": [],
+        "especialistas": [],
+        "tipos_procedimiento": [],
+        "tratamientos": [],
+        "grupos_opciones": [],
+        "fichas": [],
+        "alergias": {"tipos": [], "gravedades": [], "productos": []},
+    }
+
+    usernames = {}
+
+    # -- branches ---------------------------------------------------
+    branches = payload.get("sucursales") or []
+    if not isinstance(branches, list):
+        raise ClinicDataError("'sucursales' debe ser una lista.")
+    principals = [b for b in branches if isinstance(b, dict) and b.get("es_principal")]
+    if len(principals) > 1:
+        raise ClinicDataError(
+            "Solo una sucursal puede ser principal; declaraste "
+            f"{len(principals)}: "
+            + ", ".join(_text(b, "nombre", "(sin nombre)") for b in principals)
+            + "."
+        )
+    if branches and not principals:
+        raise ClinicDataError(
+            "Ninguna sucursal esta marcada como principal. Marca una con "
+            "'es_principal': true."
+        )
+
+    branch_names = set()
+    for raw in branches:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada sucursal debe ser un objeto.")
+        nombre = _text(raw, "nombre")
+        if not nombre:
+            raise ClinicDataError("Falta 'nombre' en una sucursal.")
+        if nombre in branch_names:
+            raise ClinicDataError(f"La sucursal '{nombre}' esta declarada dos veces.")
+        branch_names.add(nombre)
+
+        context = f"Sucursal '{nombre}'"
+        admins = raw.get("administradores") or []
+        if not isinstance(admins, list):
+            raise ClinicDataError(f"{context}: 'administradores' debe ser una lista.")
+
+        admin_entries = []
+        for admin_raw in admins:
+            if not isinstance(admin_raw, dict):
+                raise ClinicDataError(f"{context}: cada administrador debe ser un objeto.")
+            entry = _validate_person(admin_raw, context)
+            # The administrator of the principal branch IS the clinic's
+            # general administrator; the others are branch administrators.
+            if not entry["rol"]:
+                entry["rol"] = "ADMIN_PRINCIPAL" if raw.get("es_principal") else "ADMIN_SUCURSAL"
+            admin_entries.append(entry)
+        admin_entries = _validate_usernames(admin_entries, usernames, context)
+
+        plan["sucursales"].append(
+            {
+                "nombre": nombre,
+                "ciudad": _text(raw, "ciudad"),
+                "direccion": _text(raw, "direccion"),
+                "es_principal": bool(raw.get("es_principal")),
+                "administradores": admin_entries,
+            }
+        )
+
+    # -- general administrators -------------------------------------
+    generals_raw = payload.get("administradores_generales") or []
+    if not isinstance(generals_raw, list):
+        raise ClinicDataError("'administradores_generales' debe ser una lista.")
+    generals = []
+    for raw in generals_raw:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada administrador general debe ser un objeto.")
+        generals.append(_validate_person(raw, "Administrador general"))
+    plan["administradores_generales"] = _validate_usernames(
+        generals, usernames, "Administrador general"
+    )
+
+    # -- specialties -----------------------------------------------
+    specialties = []
+    for raw in payload.get("especialidades") or []:
+        nombre = _text(raw, "nombre") if isinstance(raw, dict) else _text({"nombre": raw}, "nombre")
+        if not nombre:
+            raise ClinicDataError("Falta 'nombre' en una especialidad.")
+        if nombre not in specialties:
+            specialties.append(nombre)
+    plan["especialidades"] = specialties
+
+    # -- specialists -----------------------------------------------
+    specialists_raw = payload.get("especialistas") or []
+    if not isinstance(specialists_raw, list):
+        raise ClinicDataError("'especialistas' debe ser una lista.")
+    specialists = []
+    for raw in specialists_raw:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada especialista debe ser un objeto.")
+        context = f"Especialista '{_text(raw, 'username', '(sin usuario)')}'"
+        person = _validate_person(raw, context)
+        person["rol"] = _text(raw, "rol", "TRABAJADOR").upper() or "TRABAJADOR"
+        person["ci"] = _text(raw, "ci")
+        person["observaciones"] = _text(raw, "observaciones")
+        person["puede_abrir_fichas"] = bool(raw.get("puede_abrir_fichas", True))
+        person["sucursal_base"] = _text(raw, "sucursal_base")
+        person["especialidades"] = [
+            _text(s, "nombre") if isinstance(s, dict) else str(s).strip()
+            for s in (raw.get("especialidades") or [])
+        ]
+        if person["sucursal_base"] and person["sucursal_base"] not in branch_names:
+            if not Sucursal.objects.filter(nombre=person["sucursal_base"]).exists():
+                raise ClinicDataError(
+                    f"{context}: la sucursal base '{person['sucursal_base']}' "
+                    "no esta declarada ni existe."
+                )
+        specialists.append(person)
+    plan["especialistas"] = _validate_usernames(
+        specialists, usernames, "Especialista"
+    )
+
+    # -- procedure types ------------------------------------------
+    proc_types = []
+    for raw in payload.get("tipos_procedimiento") or []:
+        tipo = _text(raw, "tipo") if isinstance(raw, dict) else str(raw).strip()
+        if not tipo:
+            raise ClinicDataError("Falta 'tipo' en tipos_procedimiento.")
+        if tipo not in proc_types:
+            proc_types.append(tipo)
+    plan["tipos_procedimiento"] = proc_types
+
+    # -- treatments ------------------------------------------------
+    treatments_raw = payload.get("tratamientos") or []
+    if not isinstance(treatments_raw, list):
+        raise ClinicDataError("'tratamientos' debe ser una lista.")
+    treatments = []
+    sector_codes = set()
+    for raw in treatments_raw:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada tratamiento debe ser un objeto.")
+        proceso = _text(raw, "proceso")
+        if not proceso:
+            raise ClinicDataError("Falta 'proceso' en un tratamiento.")
+        tipo_proc = _text(raw, "tipo_procedimiento")
+        if not tipo_proc:
+            raise ClinicDataError(f"Tratamiento '{proceso}': falta 'tipo_procedimiento'.")
+        if tipo_proc not in proc_types:
+            proc_types.append(tipo_proc)
+
+        sector = _text(raw, "sector").upper()
+        if sector:
+            sector_codes.add(sector)
+
+        services_raw = raw.get("servicios") or []
+        if not isinstance(services_raw, list):
+            raise ClinicDataError(f"Tratamiento '{proceso}': 'servicios' debe ser una lista.")
+        services = []
+        for service_raw in services_raw:
+            if not isinstance(service_raw, dict):
+                raise ClinicDataError(
+                    f"Tratamiento '{proceso}': cada servicio debe ser un objeto."
+                )
+            context = f"Tratamiento '{proceso}'"
+            tipo_servicio = _text(service_raw, "tipo_servicio")
+            if not tipo_servicio:
+                raise ClinicDataError(f"{context}: falta 'tipo_servicio' en un servicio.")
+            services.append(
+                {
+                    "tipo_servicio": tipo_servicio,
+                    "precio_base": _decimal(service_raw, "precio_base", context),
+                    "activo": bool(service_raw.get("activo", True)),
+                }
+            )
+
+        treatments.append(
+            {
+                "proceso": proceso,
+                "tipo_procedimiento": tipo_proc,
+                "sector": sector,
+                "sector_nombre": _text(raw, "sector_nombre"),
+                "sector_descripcion": _text(raw, "sector_descripcion"),
+                "sector_orden": int(raw.get("sector_orden", 0) or 0),
+                "servicios": services,
+            }
+        )
+    plan["tipos_procedimiento"] = proc_types
+    plan["tratamientos"] = treatments
+
+    # -- option groups ---------------------------------------------
+    groups = []
+    group_codes = {g.codigo for g in GrupoOpciones.objects.all()}
+    for raw in payload.get("grupos_opciones") or []:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada grupo de opciones debe ser un objeto.")
+        codigo = _text(raw, "codigo").upper()
+        if not codigo:
+            raise ClinicDataError("Falta 'codigo' en un grupo de opciones.")
+        if codigo in [g["codigo"] for g in groups]:
+            raise ClinicDataError(f"El grupo de opciones '{codigo}' esta declarado dos veces.")
+        options = []
+        for option_raw in raw.get("opciones") or []:
+            if not isinstance(option_raw, dict):
+                raise ClinicDataError(
+                    f"Grupo '{codigo}': cada opcion debe ser un objeto."
+                )
+            option_codigo = _text(option_raw, "codigo").upper()
+            if not option_codigo:
+                raise ClinicDataError(f"Grupo '{codigo}': falta 'codigo' en una opcion.")
+            options.append(
+                {
+                    "codigo": option_codigo,
+                    "nombre": _text(option_raw, "nombre"),
+                    "valor": _text(option_raw, "valor"),
+                    "orden": int(option_raw.get("orden", 0) or 0),
+                    "activo": bool(option_raw.get("activo", True)),
+                }
+            )
+        groups.append({"codigo": codigo, "nombre": _text(raw, "nombre"), "opciones": options})
+        group_codes.add(codigo)
+    plan["grupos_opciones"] = groups
+
+    # -- medical-record templates ----------------------------------
+    fichas_raw = payload.get("fichas") or []
+    if not isinstance(fichas_raw, list):
+        raise ClinicDataError("'fichas' debe ser una lista.")
+    declared_processes = {t["proceso"] for t in treatments}
+    fichas = []
+    for raw in fichas_raw:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada ficha debe ser un objeto.")
+        proceso = _text(raw, "proceso")
+        sector = _text(raw, "sector").upper()
+        if not proceso and not sector:
+            raise ClinicDataError("Cada ficha necesita 'proceso' o 'sector'.")
+        if proceso and proceso not in declared_processes:
+            if not ProcEstetico.objects.filter(proceso=proceso).exists():
+                raise ClinicDataError(
+                    f"La ficha referencia el proceso '{proceso}', que no esta "
+                    "declarado en 'tratamientos' ni existe en la base."
+                )
+        if sector and sector not in sector_codes:
+            if not Sector.objects.filter(codigo=sector).exists():
+                raise ClinicDataError(
+                    f"La ficha referencia el sector '{sector}', que no esta "
+                    "declarado ni existe en la base."
+                )
+        sections = []
+        for section_raw in raw.get("secciones") or []:
+            if not isinstance(section_raw, dict):
+                raise ClinicDataError("Cada seccion de ficha debe ser un objeto.")
+            context = f"Ficha de '{proceso or sector}'"
+            codigo = _text(section_raw, "codigo").upper()
+            if not codigo:
+                raise ClinicDataError(f"{context}: falta 'codigo' en una seccion.")
+            fields = []
+            for field_raw in section_raw.get("campos") or []:
+                if not isinstance(field_raw, dict):
+                    raise ClinicDataError(f"{context}: cada campo debe ser un objeto.")
+                field_codigo = _text(field_raw, "codigo").upper()
+                if not field_codigo:
+                    raise ClinicDataError(f"{context}: falta 'codigo' en un campo.")
+                etiqueta = _text(field_raw, "etiqueta")
+                if not etiqueta:
+                    raise ClinicDataError(f"{context}: falta 'etiqueta' en el campo '{field_codigo}'.")
+                raw_type = _text(field_raw, "tipo_campo").upper()
+                if raw_type not in FIELD_TYPES:
+                    allowed = ", ".join(sorted({v for v in FIELD_TYPES.values()}))
+                    raise ClinicDataError(
+                        f"{context}: tipo de campo '{raw_type}' desconocido para "
+                        f"'{field_codigo}'. Permitidos: {allowed}."
+                    )
+                tipo = FIELD_TYPES[raw_type]
+                group_code = _text(field_raw, "grupo_opciones").upper()
+                if group_code and group_code not in group_codes:
+                    raise ClinicDataError(
+                        f"{context}: el grupo de opciones '{group_code}' del campo "
+                        f"'{field_codigo}' no esta declarado ni existe."
+                    )
+                fields.append(
+                    {
+                        "codigo": field_codigo,
+                        "etiqueta": etiqueta,
+                        "tipo_campo": tipo,
+                        "grupo_opciones": group_code or None,
+                        "requerido": bool(field_raw.get("requerido", False)),
+                        "permite_detalle": bool(field_raw.get("permite_detalle", False)),
+                        "es_multiple": bool(
+                            field_raw.get("es_multiple", tipo == FichaCampo.TipoCampo.MULTISELECCION)
+                        ),
+                        "orden": int(field_raw.get("orden", 0) or 0),
+                        "activo": bool(field_raw.get("activo", True)),
+                    }
+                )
+            sections.append(
+                {
+                    "codigo": codigo,
+                    "nombre": _text(section_raw, "nombre"),
+                    "orden": int(section_raw.get("orden", 0) or 0),
+                    "activo": bool(section_raw.get("activo", True)),
+                    "campos": fields,
+                }
+            )
+        fichas.append({"proceso": proceso, "sector": sector, "secciones": sections})
+    plan["fichas"] = fichas
+
+    # -- allergy catalogs -------------------------------------------
+    allergies_raw = payload.get("alergias") or {}
+    if not isinstance(allergies_raw, dict):
+        raise ClinicDataError("'alergias' debe ser un objeto.")
+    for key in ("tipos", "gravedades", "productos"):
+        entries = allergies_raw.get(key) or []
+        if not isinstance(entries, list):
+            raise ClinicDataError(f"'alergias.{key}' debe ser una lista.")
+        names = []
+        for entry in entries:
+            nombre = _text(entry, "nombre") if isinstance(entry, dict) else str(entry).strip()
+            if not nombre:
+                raise ClinicDataError(f"'alergias.{key}': falta 'nombre'.")
+            if nombre not in names:
+                names.append(nombre)
+        plan["alergias"][key] = names
+
+    return plan
+
+
+def _validate_person(raw, context):
+    username = _text(raw, "username")
+    if not username:
+        raise ClinicDataError(f"{context}: falta 'username'.")
+    if " " in username:
+        raise ClinicDataError(f"{context}: el username '{username}' no puede tener espacios.")
+    email = _text(raw, "email")
+    if email:
+        try:
+            validate_email(email)
+        except Exception:
+            raise ClinicDataError(f"{context}: el email '{email}' no tiene un formato valido.")
+    rol = _text(raw, "rol").upper()
+    if rol and rol not in CANONICAL_ROLES:
+        raise ClinicDataError(
+            f"{context}: el rol '{rol}' no existe. Permitidos: "
+            + ", ".join(CANONICAL_ROLES)
+            + "."
+        )
+    return {
+        "username": username,
+        "primer_nombre": _text(raw, "primer_nombre"),
+        "segundo_nombre": _text(raw, "segundo_nombre"),
+        "apellido_paterno": _text(raw, "apellido_paterno"),
+        "apellido_materno": _text(raw, "apellido_materno"),
+        "email": email,
+        "telefono": _text(raw, "telefono"),
+        "rol": rol,
+    }
+
+
+def _validate_usernames(entries, usernames, context):
+    for entry in entries:
+        username = entry["username"]
+        if username in usernames:
+            raise ClinicDataError(
+                f"{context}: el usuario '{username}' ya fue declarado ({usernames[username]})."
+            )
+        usernames[username] = context
+    return entries
+
+# ------------------------------------------------------------------
+# Reporting
+# ------------------------------------------------------------------
+
+
+def report_plan(plan):
+    lines = ["Plan de carga:"]
+    lines.append("  Sucursales:")
+    for branch in plan["sucursales"]:
+        mark = " [principal]" if branch["es_principal"] else ""
+        lines.append(f"    - {branch['nombre']} ({branch['ciudad']}){mark}")
+        for admin in branch["administradores"]:
+            lines.append(f"        admin: {admin['username']} ({admin['rol'] or 'ADMIN_SUCURSAL'})")
+    for admin in plan["administradores_generales"]:
+        lines.append(f"    - admin general: {admin['username']}")
+
+    lines.append("  Especialistas:")
+    for person in plan["especialistas"]:
+        lines.append(
+            f"    - {person['username']} | base: {person['sucursal_base'] or '(sin asignar)'} "
+            f"| especialidades: {', '.join(person['especialidades']) or '(ninguna)'}"
+        )
+
+    lines.append("  Tratamientos:")
+    for treatment in plan["tratamientos"]:
+        prices = ", ".join(
+            f"{service['tipo_servicio']} {service['precio_base']}"
+            for service in treatment["servicios"]
+        )
+        lines.append(
+            f"    - {treatment['proceso']} ({treatment['tipo_procedimiento']})"
+            f" | sector: {treatment['sector'] or '(sin sector)'} | {prices}"
+        )
+
+    lines.append("  Fichas medicas:")
+    for ficha in plan["fichas"]:
+        target = ficha["proceso"] or ficha["sector"]
+        total = sum(len(section["campos"]) for section in ficha["secciones"])
+        lines.append(
+            f"    - {target}: {len(ficha['secciones'])} seccion(es), {total} campo(s)"
+        )
+
+    if plan["grupos_opciones"]:
+        lines.append("  Grupos de opciones:")
+        for group in plan["grupos_opciones"]:
+            lines.append(
+                f"    - {group['codigo']}: {len(group['opciones'])} opcion(es)"
+            )
+
+    allergy_total = sum(len(values) for values in plan["alergias"].values())
+    lines.append(f"  Catalogos de alergia: {allergy_total} entrada(s)")
+
+    return "\n".join(lines)
+
+# ------------------------------------------------------------------
+# Apply
+# ------------------------------------------------------------------
+
+
+def apply_plan(plan):
+    roles = {}
+    for code in CANONICAL_ROLES:
+        role, _ = Rol.objects.get_or_create(rol=code)
+        roles[code] = role
+
+    branches = {}
+    for branch in plan["sucursales"]:
+        sucursal, _ = Sucursal.objects.update_or_create(
+            nombre=branch["nombre"],
+            defaults={
+                "ciudad": branch["ciudad"],
+                "direccion": branch["direccion"],
+                "es_principal": branch["es_principal"],
+                "activa": True,
+            },
+        )
+        branches[branch["nombre"]] = sucursal
+
+    # Exactly one principal branch: demote every other one.
+    principal = next(
+        (b["nombre"] for b in plan["sucursales"] if b["es_principal"]),
+        None,
+    )
+    if principal:
+        Sucursal.objects.exclude(nombre=principal).update(es_principal=False)
+
+    for branch in plan["sucursales"]:
+        sucursal = branches[branch["nombre"]]
+        for admin in branch["administradores"]:
+            _upsert_usuario(
+                admin,
+                roles[admin["rol"] or "ADMIN_SUCURSAL"],
+                sucursal,
+                is_superuser=admin["rol"] == "ADMIN_PRINCIPAL",
+            )
+
+    for admin in plan["administradores_generales"]:
+        _upsert_usuario(
+            admin,
+            roles[admin["rol"] or "ADMIN_PRINCIPAL"],
+            None,
+            is_superuser=True,
+        )
+
+    # -- catalogs ---------------------------------------------------
+    for nombre in plan["especialidades"]:
+        Especialidad.objects.get_or_create(nombre=nombre)
+
+    proc_types = {}
+    for tipo in plan["tipos_procedimiento"]:
+        proc_types[tipo], _ = ProcEsteticosTipo.objects.get_or_create(tipo=tipo)
+
+    sectors = {}
+    for treatment in plan["tratamientos"]:
+        code = treatment["sector"]
+        if not code:
+            continue
+        nombre = treatment["sector_nombre"] or code
+        conflicting = Sector.objects.filter(nombre__iexact=nombre).exclude(codigo=code)
+        if conflicting.exists():
+            raise ClinicDataError(
+                f"El sector '{nombre}' ya existe con el codigo "
+                f"'{conflicting.first().codigo}'."
+            )
+        sector, _ = Sector.objects.update_or_create(
+            codigo=code,
+            defaults={
+                "nombre": nombre,
+                "descripcion": treatment["sector_descripcion"],
+                "orden": treatment["sector_orden"],
+                "activo": True,
+            },
+        )
+        sectors[code] = sector
+
+    procedures = {}
+    for treatment in plan["tratamientos"]:
+        proc, _ = ProcEstetico.objects.update_or_create(
+            tipo_p_estetico_id=proc_types[treatment["tipo_procedimiento"]].pk,
+            proceso=treatment["proceso"],
+            defaults={"activo": True},
+        )
+        procedures[treatment["proceso"]] = proc
+
+    for treatment in plan["tratamientos"]:
+        proc = procedures[treatment["proceso"]]
+        sector = sectors.get(treatment["sector"])
+        for service in treatment["servicios"]:
+            tipo_servicio, _ = TipoServicio.objects.get_or_create(
+                tipo=service["tipo_servicio"]
+            )
+            existing = ServicioConfig.objects.filter(
+                tipo_servicio_id=tipo_servicio.pk, proc_estetico_id=proc.pk
+            ).first()
+            if existing is None:
+                ServicioConfig.objects.create(
+                    tipo_servicio=tipo_servicio,
+                    proc_estetico=proc,
+                    sector=sector,
+                    precio_base=service["precio_base"],
+                    activo=service["activo"],
+                )
+            else:
+                existing.sector = sector
+                existing.precio_base = service["precio_base"]
+                existing.activo = service["activo"]
+                existing.save()
+
+    # -- option groups ---------------------------------------------
+    groups = {}
+    for group in plan["grupos_opciones"]:
+        grupo, _ = GrupoOpciones.objects.update_or_create(
+            codigo=group["codigo"],
+            defaults={"nombre": group["nombre"] or group["codigo"], "activo": True},
+        )
+        groups[group["codigo"]] = grupo
+        for option in group["opciones"]:
+            OpcionCatalogo.objects.update_or_create(
+                grupo_id=grupo.pk,
+                codigo=option["codigo"],
+                defaults={
+                    "nombre": option["nombre"] or option["codigo"],
+                    "valor": option["valor"],
+                    "orden": option["orden"],
+                    "activo": option["activo"],
+                },
+            )
+
+    # -- allergy catalogs -------------------------------------------
+    allergy_models = {
+        "tipos": TipoAlergia,
+        "gravedades": GravedadAlergia,
+        "productos": ProductoAlergia,
+    }
+    for key, model in allergy_models.items():
+        for nombre in plan["alergias"][key]:
+            model.objects.get_or_create(nombre=nombre)
+
+    # -- specialists -------------------------------------------------
+    for person in plan["especialistas"]:
+        usuario, _ = _upsert_usuario(
+            person,
+            roles[person["rol"] or "TRABAJADOR"],
+            branches.get(person["sucursal_base"]),
+            is_superuser=False,
+        )
+        sucursal_base = branches.get(person["sucursal_base"])
+        especialista, _ = Especialista.objects.update_or_create(
+            usuario_id=usuario.pk,
+            defaults={
+                "sucursal_base": sucursal_base,
+                "ci": person["ci"],
+                "telefono": person["telefono"],
+                "observaciones": person["observaciones"],
+                "puede_abrir_fichas": person["puede_abrir_fichas"],
+            },
+        )
+        for nombre in person["especialidades"]:
+            especialidad, _ = Especialidad.objects.get_or_create(nombre=nombre)
+            EspecialistaEspecialidad.objects.update_or_create(
+                especialista_id=especialista.pk, especialidad_id=especialidad.pk
+            )
+
+    # -- medical-record templates -----------------------------------
+    procedure_sectors = {
+        treatment["proceso"]: treatment["sector"] for treatment in plan["tratamientos"]
+    }
+    for ficha in plan["fichas"]:
+        proc = procedures.get(ficha["proceso"])
+        sector_code = ficha["sector"] or procedure_sectors.get(ficha["proceso"], "")
+        sector = sectors.get(sector_code)
+        if proc is None and sector is None:
+            sector = Sector.objects.filter(codigo=sector_code).first()
+        for order, section in enumerate(ficha["secciones"], start=1):
+            defaults = {
+                "nombre": section["nombre"] or section["codigo"],
+                "orden": section["orden"] or order,
+                "activo": section["activo"],
+                "sector": sector,
+            }
+            if proc is not None:
+                ficha_seccion, _ = FichaSeccion.objects.update_or_create(
+                    proc_estetico_id=proc.pk, codigo=section["codigo"], defaults=defaults
+                )
+            else:
+                ficha_seccion, _ = FichaSeccion.objects.update_or_create(
+                    sector_id=sector.pk,
+                    proc_estetico=None,
+                    codigo=section["codigo"],
+                    defaults=defaults,
+                )
+            for field_order, field in enumerate(section["campos"], start=1):
+                FichaCampo.objects.update_or_create(
+                    seccion_id=ficha_seccion.pk,
+                    codigo=field["codigo"],
+                    defaults={
+                        "etiqueta": field["etiqueta"],
+                        "tipo_campo": field["tipo_campo"],
+                        "es_multiple": field["es_multiple"],
+                        "permite_detalle": field["permite_detalle"],
+                        "requerido": field["requerido"],
+                        "orden": field["orden"] or field_order,
+                        "activo": field["activo"],
+                        "grupo_opciones": groups.get(field["grupo_opciones"]),
+                    },
+                )
+
+
+def _upsert_usuario(person, role, sucursal, is_superuser):
+    """Create or reconcile a user without ever touching a password.
+
+    A brand new account gets an unusable password and
+    ``must_change_password=True``: the principal administrator issues a
+    temporary password from the admin panel and hands it over out of
+    band. An existing account keeps its current password.
+    """
+    user = Usuario.objects.filter(username=person["username"]).first()
+    created = user is None
+    if created:
+        user = Usuario(username=person["username"])
+        user.set_unusable_password()
+        user.must_change_password = True
+
+    user.primer_nombre = person["primer_nombre"]
+    user.segundo_nombre = person["segundo_nombre"]
+    user.apellido_paterno = person["apellido_paterno"]
+    user.apellido_materno = person["apellido_materno"]
+    user.email = person["email"]
+    user.telefono = person["telefono"]
+    user.rol = role
+    user.sucursal = sucursal
+    user.is_active = True
+    user.is_staff = True
+    user.is_superuser = is_superuser
+    user.save()
+    return user, created
+

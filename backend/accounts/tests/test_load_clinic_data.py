@@ -1,0 +1,398 @@
+"""Tests for the load_clinic_data management command.
+
+The command loads a clinic's real baseline (branches, administrators,
+treatments, specialists and medical-record templates) from a JSON file.
+It is dry-run by default and idempotent on every write.
+"""
+
+import io
+import json
+import tempfile
+from decimal import Decimal
+from pathlib import Path
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import TestCase
+
+from accounts.models import Rol, Usuario
+from catalogs.models import (
+    GravedadAlergia,
+    GrupoOpciones,
+    OpcionCatalogo,
+    ProcEstetico,
+    ProcEsteticosTipo,
+    ProductoAlergia,
+    Sector,
+    ServicioConfig,
+    Sucursal,
+    TipoAlergia,
+    TipoServicio,
+)
+from clinical.models import FichaCampo, FichaSeccion
+from staff.models import Especialidad, Especialista, EspecialistaEspecialidad
+
+
+#: A data migration creates this default branch, so every test database
+#: starts with it. The loader demotes it when the file names a principal.
+DEFAULT_BRANCH = "Sede Principal"
+
+
+def _payload(**overrides):
+    """A complete, valid clinic payload. Overrides replace top-level keys."""
+    payload = {
+        "sucursales": [
+            {
+                "nombre": "Sede Central",
+                "ciudad": "La Paz",
+                "direccion": "Av. Siempre Viva 742",
+                "es_principal": True,
+                "administradores": [
+                    {
+                        "username": "admin.central",
+                        "primer_nombre": "Nataly",
+                        "apellido_paterno": "Ferrufino",
+                        "email": "admin@aestheticandclinic.com",
+                    }
+                ],
+            },
+            {
+                "nombre": "Sucursal Norte",
+                "ciudad": "Santa Cruz",
+                "direccion": "Calle Juncal 45",
+                "es_principal": False,
+                "administradores": [
+                    {
+                        "username": "admin.norte",
+                        "primer_nombre": "Lucia",
+                        "apellido_paterno": "Mamani",
+                        "email": "lucia@aestheticandclinic.com",
+                    }
+                ],
+            },
+        ],
+        "administradores_generales": [],
+        "especialidades": [{"nombre": "Dermatologia"}],
+        "especialistas": [
+            {
+                "username": "dr.martinez",
+                "primer_nombre": "Carlos",
+                "apellido_paterno": "Martinez",
+                "email": "carlos@aestheticandclinic.com",
+                "ci": "1234567 LP",
+                "telefono": "70000000",
+                "sucursal_base": "Sede Central",
+                "especialidades": ["Dermatologia"],
+            }
+        ],
+        "tipos_procedimiento": [{"tipo": "Laser"}],
+        "tratamientos": [
+            {
+                "tipo_procedimiento": "Laser",
+                "proceso": "Depilacion definitiva",
+                "sector": "DEP",
+                "sector_nombre": "Depilacion",
+                "sector_orden": 1,
+                "servicios": [
+                    {
+                        "tipo_servicio": "Tratamiento estetico",
+                        "precio_base": "850.00",
+                    }
+                ],
+            }
+        ],
+        "grupos_opciones": [
+            {
+                "codigo": "SI_NO",
+                "nombre": "Si/No",
+                "opciones": [
+                    {"codigo": "SI", "nombre": "Si", "valor": "1"},
+                    {"codigo": "NO", "nombre": "No", "valor": "0"},
+                ],
+            }
+        ],
+        "fichas": [
+            {
+                "proceso": "Depilacion definitiva",
+                "secciones": [
+                    {
+                        "codigo": "PUNTO_D",
+                        "nombre": "Datos de depilacion",
+                        "orden": 1,
+                        "campos": [
+                            {
+                                "codigo": "TIPO_DEPILACION",
+                                "etiqueta": "Tipo de depilacion",
+                                "tipo_campo": "TEXTO",
+                            },
+                            {
+                                "codigo": "PROTECTOR_SOLAR",
+                                "etiqueta": "Protector solar",
+                                "tipo_campo": "SELECCION",
+                                "grupo_opciones": "SI_NO",
+                                "requerido": True,
+                            },
+                        ],
+                    }
+                ],
+            }
+        ],
+        "alergias": {
+            "tipos": [{"nombre": "Cosmetico"}],
+            "gravedades": [{"nombre": "Leve"}],
+            "productos": [{"nombre": "Latex"}],
+        },
+    }
+    payload.update(overrides)
+    return payload
+
+
+def _run(payload, execute=True):
+    """Write the payload to a temp file and invoke the command."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "clinica.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        args = ["load_clinic_data", "--file", str(path)]
+        if execute:
+            args.append("--execute")
+        out = io.StringIO()
+        call_command(*args, stdout=out, stderr=out)
+        return out.getvalue()
+
+
+class LoadClinicDataTests(TestCase):
+    """The loader reconciles a clinic's real baseline from a JSON file."""
+
+    def test_creates_everything_declared_in_the_payload(self):
+        _run(_payload())
+
+        self.assertEqual(Sucursal.objects.count(), 3)
+        central = Sucursal.objects.get(nombre="Sede Central")
+        self.assertEqual(central.ciudad, "La Paz")
+        self.assertEqual(central.direccion, "Av. Siempre Viva 742")
+        self.assertTrue(central.es_principal)
+        self.assertFalse(Sucursal.objects.get(nombre="Sucursal Norte").es_principal)
+        # The default branch is demoted: exactly one principal branch.
+        self.assertFalse(Sucursal.objects.get(nombre=DEFAULT_BRANCH).es_principal)
+
+        self.assertEqual(Rol.objects.count(), 4)
+
+        admin = Usuario.objects.get(username="admin.central")
+        self.assertEqual(admin.rol.rol, "ADMIN_PRINCIPAL")
+        self.assertEqual(admin.sucursal, central)
+        self.assertTrue(admin.is_superuser)
+        self.assertTrue(admin.is_staff)
+        self.assertEqual(admin.primer_nombre, "Nataly")
+        self.assertEqual(admin.email, "admin@aestheticandclinic.com")
+
+        branch_admin = Usuario.objects.get(username="admin.norte")
+        self.assertEqual(branch_admin.rol.rol, "ADMIN_SUCURSAL")
+        self.assertEqual(branch_admin.sucursal, Sucursal.objects.get(nombre="Sucursal Norte"))
+        self.assertFalse(branch_admin.is_superuser)
+
+        self.assertEqual(Especialidad.objects.count(), 1)
+        especialista = Especialista.objects.get(usuario__username="dr.martinez")
+        self.assertEqual(especialista.ci, "1234567 LP")
+        self.assertEqual(especialista.telefono, "70000000")
+        self.assertEqual(especialista.sucursal_base, central)
+        self.assertTrue(especialista.puede_abrir_fichas)
+        self.assertEqual(EspecialistaEspecialidad.objects.filter(especialista=especialista).count(), 1)
+        self.assertEqual(Usuario.objects.get(username="dr.martinez").rol.rol, "TRABAJADOR")
+
+        tipo = ProcEsteticosTipo.objects.get(tipo="Laser")
+        proc = ProcEstetico.objects.get(proceso="Depilacion definitiva")
+        self.assertEqual(proc.tipo_p_estetico, tipo)
+
+        servicio = ServicioConfig.objects.get(proc_estetico=proc)
+        self.assertEqual(servicio.precio_base, Decimal("850.00"))
+        self.assertEqual(servicio.tipo_servicio.tipo, "Tratamiento estetico")
+        self.assertEqual(servicio.sector.codigo, "DEP")
+        self.assertTrue(servicio.activo)
+
+        grupo = GrupoOpciones.objects.get(codigo="SI_NO")
+        self.assertEqual(OpcionCatalogo.objects.filter(grupo=grupo).count(), 2)
+
+        section = FichaSeccion.objects.get(proc_estetico=proc, codigo="PUNTO_D")
+        self.assertEqual(section.nombre, "Datos de depilacion")
+        self.assertEqual(section.sector.codigo, "DEP")
+        self.assertEqual(FichaCampo.objects.filter(seccion=section).count(), 2)
+
+        campo = FichaCampo.objects.get(seccion=section, codigo="PROTECTOR_SOLAR")
+        self.assertEqual(campo.etiqueta, "Protector solar")
+        self.assertEqual(campo.tipo_campo, FichaCampo.TipoCampo.SELECCION)
+        self.assertEqual(campo.grupo_opciones, grupo)
+        self.assertTrue(campo.requerido)
+        self.assertFalse(campo.es_multiple)
+        self.assertTrue(campo.activo)
+
+        self.assertEqual(TipoAlergia.objects.count(), 1)
+        self.assertEqual(GravedadAlergia.objects.count(), 1)
+        self.assertEqual(ProductoAlergia.objects.count(), 1)
+
+    def test_creates_administrators_without_a_usable_password(self):
+        _run(_payload())
+
+        admin = Usuario.objects.get(username="admin.central")
+        self.assertFalse(admin.has_usable_password())
+        self.assertTrue(admin.must_change_password)
+
+    def test_admin_general_is_not_bound_to_a_branch(self):
+        payload = _payload()
+        payload["administradores_generales"] = [
+            {
+                "username": "admin.general",
+                "primer_nombre": "Ana",
+                "apellido_paterno": "Rojas",
+                "email": "ana@aestheticandclinic.com",
+            }
+        ]
+        _run(payload)
+
+        general = Usuario.objects.get(username="admin.general")
+        self.assertEqual(general.rol.rol, "ADMIN_PRINCIPAL")
+        self.assertIsNone(general.sucursal)
+        self.assertTrue(general.is_superuser)
+
+    def test_is_idempotent(self):
+        _run(_payload())
+        _run(_payload())
+
+        self.assertEqual(Sucursal.objects.count(), 3)
+        self.assertEqual(Usuario.objects.count(), 3)
+        self.assertEqual(Especialista.objects.count(), 1)
+        self.assertEqual(ProcEstetico.objects.count(), 1)
+        self.assertEqual(ServicioConfig.objects.count(), 1)
+        self.assertEqual(FichaSeccion.objects.count(), 1)
+        self.assertEqual(FichaCampo.objects.count(), 2)
+        self.assertEqual(OpcionCatalogo.objects.count(), 2)
+
+    def test_reconciles_existing_rows(self):
+        _run(_payload())
+
+        payload = _payload()
+        payload["sucursales"][0]["ciudad"] = "El Alto"
+        payload["tratamientos"][0]["servicios"][0]["precio_base"] = "900.00"
+        _run(payload)
+
+        self.assertEqual(Sucursal.objects.get(nombre="Sede Central").ciudad, "El Alto")
+        self.assertEqual(Sucursal.objects.count(), 3)
+        self.assertEqual(
+            ServicioConfig.objects.get(proc_estetico__proceso="Depilacion definitiva").precio_base,
+            Decimal("900.00"),
+        )
+
+    def test_dry_run_writes_nothing(self):
+        out = _run(_payload(), execute=False)
+
+        self.assertEqual(Sucursal.objects.count(), 1)
+        self.assertEqual(Usuario.objects.count(), 0)
+        self.assertEqual(FichaCampo.objects.count(), 0)
+        self.assertIn("Sede Central", out)
+
+    def test_unknown_role_is_rejected(self):
+        payload = _payload()
+        payload["sucursales"][0]["administradores"][0]["rol"] = "SUPER_ADMIN"
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+        self.assertEqual(Usuario.objects.count(), 0)
+        self.assertEqual(Sucursal.objects.count(), 1)
+
+    def test_unknown_field_type_is_rejected(self):
+        payload = _payload()
+        payload["fichas"][0]["secciones"][0]["campos"][0]["tipo_campo"] = "ARCHIVO"
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+        self.assertEqual(FichaCampo.objects.count(), 0)
+
+    def test_two_principal_branches_are_rejected(self):
+        payload = _payload()
+        payload["sucursales"][1]["es_principal"] = True
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_ficha_referencing_an_unknown_procedure_is_rejected(self):
+        payload = _payload()
+        payload["fichas"][0]["proceso"] = "Tratamiento inexistente"
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_negative_price_is_rejected(self):
+        payload = _payload()
+        payload["tratamientos"][0]["servicios"][0]["precio_base"] = "-10.00"
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_duplicate_username_is_rejected(self):
+        payload = _payload()
+        payload["especialistas"][0]["username"] = "admin.central"
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_missing_file_is_rejected(self):
+        with self.assertRaises(CommandError):
+            call_command(
+                "load_clinic_data",
+                "--file",
+                "/nonexistent/clinica.json",
+                "--execute",
+            )
+
+    def test_invalid_json_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "clinica.json"
+            path.write_text("{not json", encoding="utf-8")
+
+            with self.assertRaises(CommandError):
+                call_command("load_clinic_data", "--file", str(path), "--execute")
+
+    def test_field_order_is_preserved(self):
+        _run(_payload())
+
+        section = FichaSeccion.objects.get(codigo="PUNTO_D")
+        codigos = list(
+            FichaCampo.objects.filter(seccion=section).order_by("orden").values_list("codigo", flat=True)
+        )
+        self.assertEqual(codigos, ["TIPO_DEPILACION", "PROTECTOR_SOLAR"])
+
+    def test_sector_scoped_section_is_created_without_a_procedure(self):
+        payload = _payload()
+        payload["fichas"] = [
+            {
+                "sector": "DEP",
+                "secciones": [
+                    {
+                        "codigo": "PUNTO_COMUN",
+                        "nombre": "Datos comunes",
+                        "orden": 1,
+                        "campos": [
+                            {
+                                "codigo": "OBSERVACION",
+                                "etiqueta": "Observacion",
+                                "tipo_campo": "TEXTO",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+        _run(payload)
+
+        section = FichaSeccion.objects.get(codigo="PUNTO_COMUN")
+        self.assertIsNone(section.proc_estetico)
+        self.assertEqual(section.sector.codigo, "DEP")
+        self.assertEqual(FichaCampo.objects.filter(seccion=section).count(), 1)
+
+    def test_typeo_servicio_is_created_on_demand(self):
+        payload = _payload()
+        payload["tratamientos"][0]["servicios"][0]["tipo_servicio"] = "Cirugia estetica"
+        _run(payload)
+
+        self.assertTrue(TipoServicio.objects.filter(tipo="Cirugia estetica").exists())
