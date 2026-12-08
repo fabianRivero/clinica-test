@@ -77,6 +77,7 @@ from catalogs.models import (
     TipoServicio,
 )
 from clinical.models import FichaCampo, FichaSeccion
+from operations.models import TabletKiosko
 from staff.models import Especialidad, Especialista, EspecialistaEspecialidad
 
 
@@ -157,6 +158,9 @@ def build_plan(payload):
         "grupos_opciones": [],
         "fichas": [],
         "maquinaria": [],
+        "eliminar_servicios": [],
+        "renombrar_tratamientos": [],
+        "kiosks": [],
         "alergias": {"tipos": [], "gravedades": [], "productos": []},
     }
 
@@ -501,6 +505,61 @@ def build_plan(payload):
         )
     plan["maquinaria"] = maquinaria
 
+    # -- catalog surgery ---------------------------------------------
+    # Remove a service (its menu rows go with it) and rename a treatment in
+    # place, so the medical-record template attached to it survives.
+    eliminar_servicios = []
+    for nombre in payload.get("eliminar_servicios") or []:
+        nombre = str(nombre).strip()
+        if not nombre:
+            raise ClinicDataError("'eliminar_servicios' no admite nombres vacios.")
+        if nombre not in eliminar_servicios:
+            eliminar_servicios.append(nombre)
+    plan["eliminar_servicios"] = eliminar_servicios
+
+    renombrar = []
+    for raw in payload.get("renombrar_tratamientos") or []:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada 'renombrar_tratamientos' debe ser un objeto.")
+        origen = _text(raw, "de")
+        destino = _text(raw, "a")
+        if not origen or not destino:
+            raise ClinicDataError("'renombrar_tratamientos' necesita 'de' y 'a'.")
+        renombrar.append({"de": origen, "a": destino})
+    plan["renombrar_tratamientos"] = renombrar
+
+    # -- tablets ------------------------------------------------------
+    kiosks = []
+    for raw in payload.get("kiosks") or []:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada kiosko debe ser un objeto.")
+        codigo = _text(raw, "codigo")
+        if not codigo:
+            raise ClinicDataError("Falta 'codigo' en un kiosko.")
+        clave = _text(raw, "clave")
+        if not clave:
+            raise ClinicDataError(f"Kiosko '{codigo}': falta 'clave'.")
+        sucursal_nombre = _text(raw, "sucursal")
+        if sucursal_nombre:
+            existe = sucursal_nombre in branch_names or Sucursal.objects.filter(
+                nombre=sucursal_nombre
+            ).exists()
+            if not existe:
+                raise ClinicDataError(
+                    f"Kiosko '{codigo}': la sucursal '{sucursal_nombre}' no esta "
+                    "declarada ni existe."
+                )
+        kiosks.append(
+            {
+                "codigo": codigo,
+                "nombre": _text(raw, "nombre") or codigo,
+                "clave": clave,
+                "sucursal": sucursal_nombre or None,
+                "activo": bool(raw.get("activo", True)),
+            }
+        )
+    plan["kiosks"] = kiosks
+
     # -- allergy catalogs -------------------------------------------
     allergies_raw = payload.get("alergias") or {}
     if not isinstance(allergies_raw, dict):
@@ -549,6 +608,9 @@ def _validate_person(raw, context):
         "email": email,
         "telefono": _text(raw, "telefono"),
         "rol": rol,
+        # An explicit initial password. It is still marked for change at the
+        # first login: whoever set it knows it.
+        "password": _text(raw, "password"),
     }
 
 
@@ -611,6 +673,22 @@ def report_plan(plan):
             lines.append(
                 f"    - {item['nombre']} ({item['marca']}) | x{item['cantidad_total']} | {scope}"
             )
+
+    if plan["eliminar_servicios"]:
+        lines.append("  Servicios a eliminar:")
+        for nombre in plan["eliminar_servicios"]:
+            lines.append(f"    - {nombre}")
+
+    if plan["renombrar_tratamientos"]:
+        lines.append("  Tratamientos a renombrar:")
+        for item in plan["renombrar_tratamientos"]:
+            lines.append(f"    - {item['de']} -> {item['a']}")
+
+    if plan["kiosks"]:
+        lines.append("  Tablets:")
+        for item in plan["kiosks"]:
+            scope = item["sucursal"] or "sin sucursal"
+            lines.append(f"    - {item['codigo']} ({item['nombre']}) | {scope}")
 
     if plan["grupos_opciones"]:
         lines.append("  Grupos de opciones:")
@@ -783,6 +861,43 @@ def apply_plan(plan):
             },
         )
 
+    # -- catalog surgery ---------------------------------------------
+    # The rename runs first: the treatments below are matched by name.
+    for item in plan["renombrar_tratamientos"]:
+        proc = ProcEstetico.objects.filter(proceso=item["de"]).first()
+        if proc is None:
+            raise ClinicDataError(
+                f"No se puede renombrar '{item['de']}': el tratamiento no existe."
+            )
+        if ProcEstetico.objects.filter(proceso=item["a"]).exclude(pk=proc.pk).exists():
+            raise ClinicDataError(
+                f"No se puede renombrar '{item['de']}': '{item['a']}' ya existe."
+            )
+        proc.proceso = item["a"]
+        proc.save(update_fields=["proceso", "updated_at"])
+
+    for nombre in plan["eliminar_servicios"]:
+        tipo = TipoServicio.objects.filter(tipo=nombre).first()
+        if tipo is None:
+            continue
+        # The menu rows point at the service with PROTECT: remove them first.
+        ServicioConfig.objects.filter(tipo_servicio_id=tipo.pk).delete()
+        tipo.delete()
+
+    # -- tablets ------------------------------------------------------
+    for item in plan["kiosks"]:
+        sucursal = branches.get(item["sucursal"]) if item["sucursal"] else None
+        if item["sucursal"] and sucursal is None:
+            sucursal = Sucursal.objects.filter(nombre=item["sucursal"]).first()
+        kiosk = TabletKiosko.objects.filter(codigo=item["codigo"]).first()
+        if kiosk is None:
+            kiosk = TabletKiosko(codigo=item["codigo"])
+        kiosk.nombre = item["nombre"]
+        kiosk.sucursal = sucursal
+        kiosk.activo = item["activo"]
+        kiosk.set_clave(item["clave"])
+        kiosk.save()
+
     # -- allergy catalogs -------------------------------------------
     allergy_models = {
         "tipos": TipoAlergia,
@@ -896,6 +1011,12 @@ def _upsert_usuario(person, role, sucursal, is_superuser):
     if created:
         user = Usuario(username=person["username"])
         user.set_unusable_password()
+        user.must_change_password = True
+
+    if person.get("password"):
+        # An explicit initial password. It is still flagged for change at
+        # the first login: whoever wrote it down knows it.
+        user.set_password(person["password"])
         user.must_change_password = True
 
     user.primer_nombre = person["primer_nombre"]

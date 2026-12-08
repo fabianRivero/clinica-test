@@ -31,6 +31,7 @@ from catalogs.models import (
     TipoServicio,
 )
 from clinical.models import FichaCampo, FichaSeccion
+from operations.models import TabletKiosko
 from staff.models import Especialidad, Especialista, EspecialistaEspecialidad
 
 
@@ -547,6 +548,84 @@ class LoadClinicDataTests(TestCase):
             _run(payload)
 
         self.assertEqual(Maquinaria.objects.count(), 0)
+
+    def test_kiosks_block_creates_the_tablet_for_a_branch(self):
+        payload = _payload()
+        payload["kiosks"] = [
+            {
+                "codigo": "KIOSKO-COCHABAMBA",
+                "nombre": "tablet-cochabamba",
+                "sucursal": "Sede Central",
+                "clave": "clave-de-prueba",
+            }
+        ]
+        _run(payload)
+
+        kiosk = TabletKiosko.objects.get(codigo="KIOSKO-COCHABAMBA")
+        self.assertEqual(kiosk.nombre, "tablet-cochabamba")
+        self.assertEqual(kiosk.sucursal, Sucursal.objects.get(nombre="Sede Central"))
+        self.assertTrue(kiosk.activo)
+        self.assertTrue(kiosk.check_clave("clave-de-prueba"))
+        self.assertFalse(kiosk.check_clave("otra-cosa"))
+
+    def test_kiosks_block_rejects_an_unknown_branch(self):
+        payload = _payload()
+        payload["kiosks"] = [
+            {"codigo": "KIOSKO-X", "nombre": "x", "sucursal": "Sucursal Fantasma", "clave": "c"}
+        ]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+        self.assertEqual(TabletKiosko.objects.count(), 0)
+
+    def test_eliminar_servicios_removes_the_service_and_its_rows(self):
+        _run(_payload())
+        self.assertTrue(TipoServicio.objects.filter(tipo="Tratamiento estetico").exists())
+
+        payload = _payload()
+        payload["eliminar_servicios"] = ["Tratamiento estetico"]
+        _run(payload)
+
+        self.assertFalse(TipoServicio.objects.filter(tipo="Tratamiento estetico").exists())
+        self.assertEqual(ServicioConfig.objects.count(), 0)
+
+    def test_renombrar_tratamientos_keeps_its_ficha_and_price(self):
+        _run(_payload())
+        proc = ProcEstetico.objects.get(proceso="Depilacion definitiva")
+        section = FichaSeccion.objects.get(proc_estetico=proc, codigo="PUNTO_D")
+
+        payload = _payload()
+        payload["renombrar_tratamientos"] = [
+            {"de": "Depilacion definitiva", "a": "Depilacion laser"}
+        ]
+        _run(payload)
+
+        proc.refresh_from_db()
+        self.assertEqual(proc.proceso, "Depilacion laser")
+        section.refresh_from_db()
+        self.assertEqual(section.proc_estetico, proc)
+        self.assertEqual(
+            ServicioConfig.objects.get(proc_estetico=proc).precio_base, Decimal("850.00")
+        )
+
+    def test_renombrar_tratamientos_rejects_an_unknown_source(self):
+        payload = _payload()
+        payload["renombrar_tratamientos"] = [{"de": "No existe", "a": "Algo"}]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_a_new_user_can_be_created_with_an_explicit_password(self):
+        payload = _payload()
+        payload["sucursales"][0]["administradores"][0]["password"] = "clave-inicial-1"
+        _run(payload)
+
+        admin = Usuario.objects.get(username="admin.central")
+        self.assertTrue(admin.has_usable_password())
+        self.assertTrue(admin.check_password("clave-inicial-1"))
+        # Even a known password must be replaced at the first login.
+        self.assertTrue(admin.must_change_password)
 
     def test_group_declared_only_in_the_database_keeps_its_link(self):
         """A file that omits an existing group must not wipe the link."""
