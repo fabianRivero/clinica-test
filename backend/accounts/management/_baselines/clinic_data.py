@@ -337,8 +337,11 @@ def build_plan(payload):
     plan["tratamientos"] = treatments
 
     # -- option groups ---------------------------------------------
+    # Group codes are matched case-insensitively: the project uses uppercase
+    # codes, but a group created elsewhere may not, and the loader must
+    # reuse it instead of failing or creating a near-duplicate.
     groups = []
-    group_codes = {g.codigo for g in GrupoOpciones.objects.all()}
+    group_codes = {g.codigo.upper() for g in GrupoOpciones.objects.all()}
     for raw in payload.get("grupos_opciones") or []:
         if not isinstance(raw, dict):
             raise ClinicDataError("Cada grupo de opciones debe ser un objeto.")
@@ -685,11 +688,20 @@ def apply_plan(plan):
     # -- option groups ---------------------------------------------
     groups = {}
     for group in plan["grupos_opciones"]:
-        grupo, _ = GrupoOpciones.objects.update_or_create(
-            codigo=group["codigo"],
-            defaults={"nombre": group["nombre"] or group["codigo"], "activo": True},
-        )
-        groups[group["codigo"]] = grupo
+        codigo = group["codigo"]
+        existing = GrupoOpciones.objects.filter(codigo__iexact=codigo).first()
+        if existing is None:
+            grupo = GrupoOpciones.objects.create(
+                codigo=codigo,
+                nombre=group["nombre"] or codigo,
+                activo=True,
+            )
+        else:
+            grupo = existing
+            grupo.nombre = group["nombre"] or grupo.nombre
+            grupo.activo = True
+            grupo.save()
+        groups[codigo] = grupo
         for option in group["opciones"]:
             OpcionCatalogo.objects.update_or_create(
                 grupo_id=grupo.pk,
@@ -766,6 +778,12 @@ def apply_plan(plan):
                     defaults=defaults,
                 )
             for field_order, field in enumerate(section["campos"], start=1):
+                # A group declared in the file wins; otherwise fall back to the
+                # group already in the database so a partial file never wipes
+                # the link between a field and its answers.
+                grupo = groups.get(field["grupo_opciones"]) or GrupoOpciones.objects.filter(
+                    codigo__iexact=field["grupo_opciones"]
+                ).first()
                 FichaCampo.objects.update_or_create(
                     seccion_id=ficha_seccion.pk,
                     codigo=field["codigo"],
@@ -777,7 +795,7 @@ def apply_plan(plan):
                         "requerido": field["requerido"],
                         "orden": field["orden"] or field_order,
                         "activo": field["activo"],
-                        "grupo_opciones": groups.get(field["grupo_opciones"]),
+                        "grupo_opciones": grupo,
                     },
                 )
 

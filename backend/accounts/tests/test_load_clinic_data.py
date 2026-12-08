@@ -396,3 +396,17 @@ class LoadClinicDataTests(TestCase):
         _run(payload)
 
         self.assertTrue(TipoServicio.objects.filter(tipo="Cirugia estetica").exists())
+
+    def test_group_declared_only_in_the_database_keeps_its_link(self):
+        """A file that omits an existing group must not wipe the link."""
+        GrupoOpciones.objects.create(codigo="Piel", nombre="Tipo de piel")
+        payload = _payload()
+        payload["grupos_opciones"] = []
+        payload["fichas"][0]["secciones"][0]["campos"][1]["grupo_opciones"] = "PIEL"
+
+        _run(payload)
+
+        campo = FichaCampo.objects.get(codigo="PROTECTOR_SOLAR")
+        self.assertIsNotNone(campo.grupo_opciones)
+        # The existing group is reused as-is: its own codigo is kept.
+        self.assertEqual(campo.grupo_opciones.codigo, "Piel")
