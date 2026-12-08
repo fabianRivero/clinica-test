@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import {
   MultiFieldSearch,
@@ -31,6 +31,22 @@ const COLUMNS: ReportTableColumn[] = [
 ]
 
 /**
+ * Filter key -> row field. Module level so the identity is stable and the
+ * `useCallback` below does not need it as a dependency.
+ *
+ * "Nombre" targets the synthesized `fullName`: the filter key and the row
+ * field are different names on purpose, and the helper reads the row field
+ * (`def.key`).
+ */
+const SEARCH_FIELDS_BY_KEY: Record<string, FieldDef> = {
+  name: { key: 'fullName', type: 'tokenized' },
+  ci: { key: 'ci', type: 'includes' },
+  phone: { key: 'phone', type: 'includes' },
+  interest: { key: 'interest', type: 'tokenized' },
+  state: { key: 'state', type: 'exact' },
+}
+
+/**
  * Branch-scoped prospects report.
  *
  * Reuses the `/api/admin/reportes/prospectos/` endpoint via
@@ -58,6 +74,7 @@ export function AdminReportProspectsPage() {
   const [searchCi, setSearchCi] = useState('')
   const [searchPhone, setSearchPhone] = useState('')
   const [searchInterest, setSearchInterest] = useState('')
+  const [searchState, setSearchState] = useState('')
 
   const loader = useCallback(() => getAdminReportProspects(), [])
   const rowsSelector = useCallback(
@@ -73,27 +90,35 @@ export function AdminReportProspectsPage() {
     { key: 'ci', label: 'CI', placeholder: '1234567' },
     { key: 'phone', label: 'Teléfono', placeholder: '70012345' },
     { key: 'interest', label: 'Interés', placeholder: 'Procedimiento' },
+    {
+      key: 'state',
+      label: 'Estado',
+      options: [
+        { value: '', label: 'Todos' },
+        { value: 'Pasajero', label: 'Pasajero' },
+        { value: 'Convertido', label: 'Convertido' },
+        { value: 'Descartado', label: 'Descartado' },
+      ],
+    },
   ]
 
-  const searchValues: FieldFilters = {
-    name: searchName,
-    ci: searchCi,
-    phone: searchPhone,
-    interest: searchInterest,
-  }
-
-  const searchFieldsByKey: Record<string, FieldDef> = {
-    name: { key: 'fullName', type: 'tokenized' },
-    ci: { key: 'ci', type: 'includes' },
-    phone: { key: 'phone', type: 'includes' },
-    interest: { key: 'interest', type: 'tokenized' },
-  }
+  const searchValues: FieldFilters = useMemo(
+    () => ({
+      name: searchName,
+      ci: searchCi,
+      phone: searchPhone,
+      interest: searchInterest,
+      state: searchState,
+    }),
+    [searchName, searchCi, searchPhone, searchInterest, searchState],
+  )
 
   function handleSearchChange(key: string, value: string) {
     if (key === 'name') setSearchName(value)
     else if (key === 'ci') setSearchCi(value)
     else if (key === 'phone') setSearchPhone(value)
     else if (key === 'interest') setSearchInterest(value)
+    else if (key === 'state') setSearchState(value)
   }
 
   /**
@@ -108,20 +133,26 @@ export function AdminReportProspectsPage() {
    */
   const filterRows = useCallback(
     (rows: unknown[]) => {
-      if (!searchName && !searchCi && !searchPhone && !searchInterest) return rows
+      if (!searchName && !searchCi && !searchPhone && !searchInterest && !searchState) {
+        return rows
+      }
       const enriched = rows.map((r) => {
         const row = r as Record<string, unknown>
         const firstName = String(row.firstName ?? '')
         const lastName = String(row.lastName ?? '')
         return { ...row, fullName: `${firstName} ${lastName}`.trim() }
       })
-      return enriched.filter((r) => matchesFieldFilters(r, searchValues, searchFieldsByKey))
+      return enriched.filter((r) => matchesFieldFilters(r, searchValues, SEARCH_FIELDS_BY_KEY))
     },
-    [searchName, searchCi, searchPhone, searchInterest, searchValues],
+    [searchName, searchCi, searchPhone, searchInterest, searchState, searchValues],
   )
 
   const hasActiveFilter =
-    searchName.length > 0 || searchCi.length > 0 || searchPhone.length > 0 || searchInterest.length > 0
+    searchName.length > 0 ||
+    searchCi.length > 0 ||
+    searchPhone.length > 0 ||
+    searchInterest.length > 0 ||
+    searchState.length > 0
 
   return (
     <ReportLayout<ReportResponse<ReportProspect>>

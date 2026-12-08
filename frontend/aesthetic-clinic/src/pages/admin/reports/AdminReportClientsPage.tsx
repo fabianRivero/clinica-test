@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import {
   MultiFieldSearch,
@@ -27,6 +27,22 @@ const COLUMNS: ReportTableColumn[] = [
   { key: 'lastPaymentDate', label: 'Último pago', render: dateTimeCell('lastPaymentDate') },
   { key: 'nextPaymentDate', label: 'Próximo pago', render: dateTimeCell('nextPaymentDate') },
 ]
+
+/**
+ * Filter key -> row field. Module level so the identity is stable and the
+ * `useCallback` below does not need it as a dependency.
+ *
+ * "Nombre" targets the synthesized `fullName` and "Codigo" targets
+ * `clienteCodigo`: the filter key and the row field are different names on
+ * purpose, and the helper reads the row field (`def.key`).
+ */
+const SEARCH_FIELDS_BY_KEY: Record<string, FieldDef> = {
+  name: { key: 'fullName', type: 'tokenized' },
+  ci: { key: 'ci', type: 'includes' },
+  // Exact match: "Activo" is a substring of "Inactivo".
+  status: { key: 'status', type: 'exact' },
+  codigo: { key: 'clienteCodigo', type: 'includes' },
+}
 
 /**
  * Branch-scoped clients report.
@@ -65,23 +81,27 @@ export function AdminReportClientsPage() {
   const searchFields: ReadonlyArray<MultiFieldSearchField> = [
     { key: 'name', label: 'Nombre', placeholder: 'María López' },
     { key: 'ci', label: 'CI', placeholder: '1234567' },
-    { key: 'status', label: 'Estado', placeholder: 'Activo / Inactivo' },
+    {
+      key: 'status',
+      label: 'Estado',
+      options: [
+        { value: '', label: 'Todos' },
+        { value: 'Activo', label: 'Activo' },
+        { value: 'Inactivo', label: 'Inactivo' },
+      ],
+    },
     { key: 'codigo', label: 'Código', placeholder: 'CLI-XXXXXX' },
   ]
 
-  const searchValues: FieldFilters = {
-    name: searchName,
-    ci: searchCi,
-    status: searchStatus,
-    codigo: searchCodigo,
-  }
-
-  const searchFieldsByKey: Record<string, FieldDef> = {
-    name: { key: 'fullName', type: 'tokenized' },
-    ci: { key: 'ci', type: 'includes' },
-    status: { key: 'status', type: 'includes' },
-    codigo: { key: 'clienteCodigo', type: 'includes' },
-  }
+  const searchValues: FieldFilters = useMemo(
+    () => ({
+      name: searchName,
+      ci: searchCi,
+      status: searchStatus,
+      codigo: searchCodigo,
+    }),
+    [searchName, searchCi, searchStatus, searchCodigo],
+  )
 
   function handleSearchChange(key: string, value: string) {
     if (key === 'name') setSearchName(value)
@@ -109,7 +129,7 @@ export function AdminReportClientsPage() {
         const lastName = String(row.lastName ?? '')
         return { ...row, fullName: `${firstName} ${lastName}`.trim() }
       })
-      return enriched.filter((r) => matchesFieldFilters(r, searchValues, searchFieldsByKey))
+      return enriched.filter((r) => matchesFieldFilters(r, searchValues, SEARCH_FIELDS_BY_KEY))
     },
     [searchName, searchCi, searchStatus, searchCodigo, searchValues],
   )
