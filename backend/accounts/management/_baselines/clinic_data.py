@@ -478,6 +478,11 @@ def build_plan(payload):
                         ),
                         "orden": int(field_raw.get("orden", 0) or 0),
                         "activo": bool(field_raw.get("activo", True)),
+                        # Default del campo: la opcion del grupo (para un
+                        # select) o el literal (para un texto). El backend lo
+                        # graba cuando la persona lo deja en blanco.
+                        "opcion_defecto": _text(field_raw, "opcionDefecto").upper() or None,
+                        "valor_defecto_texto": _text(field_raw, "valorDefectoTexto"),
                     }
                 )
             sections.append(
@@ -1012,6 +1017,23 @@ def apply_plan(plan):
                 grupo = groups.get(field["grupo_opciones"]) or GrupoOpciones.objects.filter(
                     codigo__iexact=field["grupo_opciones"]
                 ).first()
+                # El default del campo: la opcion debe pertenecer al grupo
+                # del campo (si no, el default seria incoherente).
+                opcion_defecto = None
+                if field["opcion_defecto"]:
+                    if grupo is None:
+                        raise ClinicDataError(
+                            f"El campo '{field['codigo']}' declara un default de "
+                            "opcion pero no tiene grupo de opciones."
+                        )
+                    opcion_defecto = OpcionCatalogo.objects.filter(
+                        grupo_id=grupo.pk, codigo__iexact=field["opcion_defecto"]
+                    ).first()
+                    if opcion_defecto is None:
+                        raise ClinicDataError(
+                            f"El default '{field['opcion_defecto']}' del campo "
+                            f"'{field['codigo']}' no es una opcion de su grupo."
+                        )
                 FichaCampo.objects.update_or_create(
                     seccion_id=ficha_seccion.pk,
                     codigo=field["codigo"],
@@ -1024,6 +1046,8 @@ def apply_plan(plan):
                         "orden": field["orden"] or field_order,
                         "activo": field["activo"],
                         "grupo_opciones": grupo,
+                        "opcion_defecto": opcion_defecto,
+                        "valor_defecto_texto": field["valor_defecto_texto"],
                     },
                 )
 

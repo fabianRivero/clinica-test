@@ -691,6 +691,39 @@ class LoadClinicDataTests(TestCase):
         with self.assertRaises(CommandError):
             _run(payload)
 
+    def test_a_field_can_declare_an_option_default(self):
+        payload = _payload()
+        payload["fichas"][0]["secciones"][0]["campos"][1]["opcionDefecto"] = "NO"
+        _run(payload)
+
+        campo = FichaCampo.objects.get(
+            seccion__proc_estetico__proceso="Depilacion definitiva",
+            codigo="PROTECTOR_SOLAR",
+        )
+        self.assertIsNotNone(campo.opcion_defecto)
+        self.assertEqual(campo.opcion_defecto.codigo, "NO")
+
+    def test_a_field_can_declare_a_text_default(self):
+        payload = _payload()
+        payload["fichas"][0]["secciones"][0]["campos"][0]["valorDefectoTexto"] = "Sin especificar"
+        _run(payload)
+
+        campo = FichaCampo.objects.get(
+            seccion__proc_estetico__proceso="Depilacion definitiva",
+            codigo="TIPO_DEPILACION",
+        )
+        self.assertEqual(campo.valor_defecto_texto, "Sin especificar")
+        self.assertIsNone(campo.opcion_defecto)
+
+    def test_a_default_option_outside_the_group_is_rejected(self):
+        payload = _payload()
+        payload["fichas"][0]["secciones"][0]["campos"][1]["opcionDefecto"] = "SUPERFICIAL"
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+        self.assertEqual(FichaCampo.objects.count(), 0)
+
     def test_group_declared_only_in_the_database_keeps_its_link(self):
         """A file that omits an existing group must not wipe the link."""
         GrupoOpciones.objects.create(codigo="Piel", nombre="Tipo de piel")

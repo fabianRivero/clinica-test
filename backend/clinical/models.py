@@ -289,6 +289,20 @@ class FichaCampo(TimeStampedModel):
     orden = models.PositiveIntegerField(default=0)
     activo = models.BooleanField(default=True)
 
+    # Valor por defecto del campo. Cuando la persona lo deja en blanco, el
+    # backend graba este valor en vez de bloquear el paso: asi la ficha se
+    # completa sola sin que el registro afirme un dato que nadie verifico.
+    # Para un campo de seleccion es la opcion del grupo; para un campo de
+    # texto es el literal (por ejemplo "Sin especificar").
+    opcion_defecto = models.ForeignKey(
+        "catalogs.OpcionCatalogo",
+        on_delete=models.SET_NULL,
+        related_name="campos_con_defecto",
+        null=True,
+        blank=True,
+    )
+    valor_defecto_texto = models.CharField(max_length=255, blank=True)
+
     class Meta:
         db_table = "ficha_campos"
         ordering = ("seccion", "orden", "etiqueta")
