@@ -754,11 +754,25 @@ def apply_plan(plan):
         treatment["proceso"]: treatment["sector"] for treatment in plan["tratamientos"]
     }
     for ficha in plan["fichas"]:
+        # The procedure may already exist in the database even when the file
+        # does not declare the treatments, so resolve it from there too.
         proc = procedures.get(ficha["proceso"])
+        if proc is None and ficha["proceso"]:
+            proc = ProcEstetico.objects.filter(proceso=ficha["proceso"]).first()
         sector_code = ficha["sector"] or procedure_sectors.get(ficha["proceso"], "")
-        sector = sectors.get(sector_code)
+        if not sector_code and proc is not None:
+            servicio = ServicioConfig.objects.filter(
+                proc_estetico_id=proc.pk, sector__isnull=False
+            ).first()
+            sector_code = servicio.sector.codigo if servicio and servicio.sector else ""
+        sector = sectors.get(sector_code) or Sector.objects.filter(
+            codigo__iexact=sector_code
+        ).first()
         if proc is None and sector is None:
-            sector = Sector.objects.filter(codigo=sector_code).first()
+            raise ClinicDataError(
+                f"La ficha de '{ficha['proceso'] or ficha['sector']}' no tiene "
+                "procedimiento ni sector resoluble."
+            )
         for order, section in enumerate(ficha["secciones"], start=1):
             defaults = {
                 "nombre": section["nombre"] or section["codigo"],

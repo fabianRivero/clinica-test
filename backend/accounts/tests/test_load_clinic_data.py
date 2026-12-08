@@ -99,7 +99,33 @@ def _payload(**overrides):
                         "precio_base": "850.00",
                     }
                 ],
-            }
+            },
+            {
+                "tipo_procedimiento": "Laser",
+                "proceso": "Tratamiento de manchas",
+                "sector": "MAN",
+                "sector_nombre": "Manchas",
+                "sector_orden": 2,
+                "servicios": [
+                    {
+                        "tipo_servicio": "Tratamiento estetico",
+                        "precio_base": "650.00",
+                    }
+                ],
+            },
+            {
+                "tipo_procedimiento": "Laser",
+                "proceso": "Borrado de tatuajes",
+                "sector": "TAT",
+                "sector_nombre": "Tatuajes",
+                "sector_orden": 3,
+                "servicios": [
+                    {
+                        "tipo_servicio": "Tratamiento estetico",
+                        "precio_base": "1500.00",
+                    }
+                ],
+            },
         ],
         "grupos_opciones": [
             {
@@ -135,7 +161,48 @@ def _payload(**overrides):
                         ],
                     }
                 ],
-            }
+            },
+            {
+                "proceso": "Tratamiento de manchas",
+                "secciones": [
+                    {
+                        "codigo": "PUNTO_D",
+                        "nombre": "Datos de manchas",
+                        "orden": 1,
+                        "campos": [
+                            {
+                                "codigo": "TIPO_DEPILACION",
+                                "etiqueta": "Tipo de depilacion",
+                                "tipo_campo": "TEXTO",
+                            },
+                            {
+                                "codigo": "PROTECTOR_SOLAR",
+                                "etiqueta": "Protector solar",
+                                "tipo_campo": "SELECCION",
+                                "grupo_opciones": "SI_NO",
+                                "requerido": True,
+                            },
+                        ],
+                    }
+                ],
+            },
+            {
+                "proceso": "Borrado de tatuajes",
+                "secciones": [
+                    {
+                        "codigo": "PUNTO_E",
+                        "nombre": "Datos de tatuajes",
+                        "orden": 1,
+                        "campos": [
+                            {
+                                "codigo": "PROFUNDIDAD_TATUAJE",
+                                "etiqueta": "Profundidad del tatuaje",
+                                "tipo_campo": "SELECCION",
+                            }
+                        ],
+                    }
+                ],
+            },
         ],
         "alergias": {
             "tipos": [{"nombre": "Cosmetico"}],
@@ -260,10 +327,10 @@ class LoadClinicDataTests(TestCase):
         self.assertEqual(Sucursal.objects.count(), 3)
         self.assertEqual(Usuario.objects.count(), 3)
         self.assertEqual(Especialista.objects.count(), 1)
-        self.assertEqual(ProcEstetico.objects.count(), 1)
-        self.assertEqual(ServicioConfig.objects.count(), 1)
-        self.assertEqual(FichaSeccion.objects.count(), 1)
-        self.assertEqual(FichaCampo.objects.count(), 2)
+        self.assertEqual(ProcEstetico.objects.count(), 3)
+        self.assertEqual(ServicioConfig.objects.count(), 3)
+        self.assertEqual(FichaSeccion.objects.count(), 3)
+        self.assertEqual(FichaCampo.objects.count(), 5)
         self.assertEqual(OpcionCatalogo.objects.count(), 2)
 
     def test_reconciles_existing_rows(self):
@@ -356,7 +423,9 @@ class LoadClinicDataTests(TestCase):
     def test_field_order_is_preserved(self):
         _run(_payload())
 
-        section = FichaSeccion.objects.get(codigo="PUNTO_D")
+        section = FichaSeccion.objects.get(
+            proc_estetico__proceso="Depilacion definitiva", codigo="PUNTO_D"
+        )
         codigos = list(
             FichaCampo.objects.filter(seccion=section).order_by("orden").values_list("codigo", flat=True)
         )
@@ -397,16 +466,59 @@ class LoadClinicDataTests(TestCase):
 
         self.assertTrue(TipoServicio.objects.filter(tipo="Cirugia estetica").exists())
 
+    def test_ficha_file_without_treatments_uses_the_existing_procedure(self):
+        """A file with only fichas must reuse the procedure already loaded."""
+        payload = _payload()
+        _run(payload)
+
+        # Second pass: only the medical-record templates.
+        _run({"fichas": payload["fichas"]})
+
+        esperados = {
+            "Depilacion definitiva": ("PUNTO_D", "DEP"),
+            "Tratamiento de manchas": ("PUNTO_D", "MAN"),
+            "Borrado de tatuajes": ("PUNTO_E", "TAT"),
+        }
+        for proceso, (codigo, sector) in esperados.items():
+            section = FichaSeccion.objects.get(
+                proc_estetico__proceso=proceso, codigo=codigo
+            )
+            self.assertEqual(section.sector.codigo, sector)
+            campos = list(
+                FichaCampo.objects.filter(seccion=section)
+                .order_by("orden")
+                .values_list("codigo", flat=True)
+            )
+            declarados = [
+                campo["codigo"]
+                for ficha in payload["fichas"]
+                if ficha["proceso"] == proceso
+                for seccion in ficha["secciones"]
+                for campo in seccion["campos"]
+            ]
+            self.assertEqual(campos, declarados)
+
     def test_group_declared_only_in_the_database_keeps_its_link(self):
         """A file that omits an existing group must not wipe the link."""
         GrupoOpciones.objects.create(codigo="Piel", nombre="Tipo de piel")
+        GrupoOpciones.objects.create(codigo="SI_NO", nombre="Si / No")
         payload = _payload()
         payload["grupos_opciones"] = []
         payload["fichas"][0]["secciones"][0]["campos"][1]["grupo_opciones"] = "PIEL"
 
         _run(payload)
 
-        campo = FichaCampo.objects.get(codigo="PROTECTOR_SOLAR")
+        campo = FichaCampo.objects.get(
+            seccion__proc_estetico__proceso="Depilacion definitiva",
+            codigo="PROTECTOR_SOLAR",
+        )
         self.assertIsNotNone(campo.grupo_opciones)
         # The existing group is reused as-is: its own codigo is kept.
         self.assertEqual(campo.grupo_opciones.codigo, "Piel")
+
+        # The other section keeps the group that was already in the database.
+        otra = FichaCampo.objects.get(
+            seccion__proc_estetico__proceso="Tratamiento de manchas",
+            codigo="PROTECTOR_SOLAR",
+        )
+        self.assertEqual(otra.grupo_opciones.codigo, "SI_NO")
