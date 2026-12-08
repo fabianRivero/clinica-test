@@ -1,0 +1,226 @@
+{
+  "_comentario": [
+    "PLANTILLA de datos reales de la clinica. Copiala a /var/lib/clinica/clinica.json",
+    "en el servidor, editala y corré:",
+    "  python manage.py load_clinic_data --file /var/lib/clinica/clinica.json",
+    "eso es un dry-run (valida e informa). Con --execute escribe.",
+    "",
+    "Este archivo NO lleva contrasenas: las cuentas nuevas nacen sin password",
+    "utilizable y con must_change_password=True. El administrador general emite",
+    "una clave temporal desde /admin/ y la entrega por un canal seguro.",
+    "",
+    "Los valores marcados como PENDIENTE son los que el seed demo puso en",
+    "produccion: revisalos y corregilos."
+  ],
+
+  "sucursales": [
+    {
+      "nombre": "Sede Central",
+      "ciudad": "PENDIENTE: La Paz",
+      "direccion": "PENDIENTE: Av. Principal #123",
+      "es_principal": true,
+      "administradores": [
+        {
+          "username": "admin.central",
+          "primer_nombre": "Nataly",
+          "segundo_nombre": "",
+          "apellido_paterno": "Ferrufino",
+          "apellido_materno": "",
+          "email": "pendiente@aestheticandclinic.com",
+          "telefono": ""
+        }
+      ]
+    },
+    {
+      "_comentario": "BORRA este bloque o completalo con la sede real de la clinica. Esta sucursal existe solo para mostrar la forma del archivo.",
+      "nombre": "EJEMPLO - SEDE NORTE (BORRAR)",
+      "ciudad": "",
+      "direccion": "",
+      "es_principal": false,
+      "administradores": [
+        {
+          "username": "admin.ejemplo.borrar",
+          "primer_nombre": "",
+          "apellido_paterno": "",
+          "email": "",
+          "telefono": ""
+        }
+      ]
+    }
+  ],
+
+  "administradores_generales": [],
+
+  "especialidades": [
+    { "nombre": "Dermatologia" }
+  ],
+
+  "especialistas": [
+    {
+      "_comentario": "Un especialista por profesional. 'especialidades' son nombres de 'especialidades'.",
+      "username": "dr.martinez",
+      "primer_nombre": "",
+      "apellido_paterno": "",
+      "email": "",
+      "telefono": "",
+      "ci": "",
+      "sucursal_base": "Sede Central",
+      "puede_abrir_fichas": true,
+      "especialidades": ["Dermatologia"]
+    }
+  ],
+
+  "tipos_procedimiento": [
+    { "tipo": "Laser" }
+  ],
+
+  "tratamientos": [
+    {
+      "_comentario": "PENDIENTE: precios del catalogo demo. Corregilos a los reales (en bolivianos).",
+      "tipo_procedimiento": "Laser",
+      "proceso": "Depilacion definitiva",
+      "sector": "DEP",
+      "sector_nombre": "Depilacion",
+      "sector_orden": 1,
+      "servicios": [
+        { "tipo_servicio": "Tratamiento estetico", "precio_base": "850.00", "activo": true }
+      ]
+    },
+    {
+      "tipo_procedimiento": "Laser",
+      "proceso": "Tratamiento de manchas",
+      "sector": "MAN",
+      "sector_nombre": "Manchas",
+      "sector_orden": 2,
+      "servicios": [
+        { "tipo_servicio": "Tratamiento estetico", "precio_base": "650.00", "activo": true }
+      ]
+    },
+    {
+      "tipo_procedimiento": "Laser",
+      "proceso": "Borrado de tatuajes",
+      "sector": "TAT",
+      "sector_nombre": "Tatuajes",
+      "sector_orden": 3,
+      "servicios": [
+        { "tipo_servicio": "Tratamiento estetico", "precio_base": "1500.00", "activo": true }
+      ]
+    }
+  ],
+
+  "grupos_opciones": [
+    {
+      "_comentario": "SI_NO y PROFUNDIDAD_TATUAJE ya existen en produccion. Agrega los que necesites.",
+      "codigo": "SI_NO",
+      "nombre": "Si / No",
+      "opciones": [
+        { "codigo": "SI", "nombre": "Si", "valor": "Si" },
+        { "codigo": "NO", "nombre": "No", "valor": "No" }
+      ]
+    },
+    {
+      "codigo": "PROFUNDIDAD_TATUAJE",
+      "nombre": "Profundidad del tatuaje",
+      "opciones": [
+        { "codigo": "SUPERFICIAL", "nombre": "Superficial", "valor": "Superficial" },
+        { "codigo": "PROFUNDA", "nombre": "Profunda", "valor": "Profunda" }
+      ]
+    }
+  ],
+
+  "fichas": [
+    {
+      "_comentario": "Ficha medica por tratamiento. 'proceso' o 'sector' (sector = la misma ficha para varios tratamientos).",
+      "proceso": "Depilacion definitiva",
+      "secciones": [
+        {
+          "codigo": "PUNTO_D",
+          "nombre": "Evaluacion previa a la depilacion",
+          "orden": 1,
+          "campos": [
+            { "codigo": "BRONCEADO", "etiqueta": "Bronceado", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "ISOTRETINOINA", "etiqueta": "Isotretinoina", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "DESODORANTES", "etiqueta": "Desodorantes", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "INFLAMATORIOS", "etiqueta": "Antiinflamatorios", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "TIPO_DEPILACION", "etiqueta": "Tipo de depilacion", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "DESORDEN_HORMONAL", "etiqueta": "Desorden hormonal", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "DIABETES_METFORMINA", "etiqueta": "Diabetes (Metformina)", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "HIPOTIROIDISMO", "etiqueta": "Hipotiroidismo", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "KETOCONAZOL", "etiqueta": "Ketoconazol", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "DIURETICOS", "etiqueta": "Diureticos", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "TIPO_VELLO", "etiqueta": "Tipo de vello", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "COLOR_VELLO", "etiqueta": "Color", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "GROSOR_VELLO", "etiqueta": "Grosor", "tipo_campo": "TEXTO", "requerido": false }
+          ]
+        }
+      ]
+    },
+    {
+      "proceso": "Tratamiento de manchas",
+      "secciones": [
+        {
+          "codigo": "PUNTO_D",
+          "nombre": "Evaluacion previa al tratamiento de manchas",
+          "orden": 1,
+          "campos": [
+            { "codigo": "BRONCEADO", "etiqueta": "Bronceado", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "ISOTRETINOINA", "etiqueta": "Isotretinoina", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "DESODORANTES", "etiqueta": "Desodorantes", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "INFLAMATORIOS", "etiqueta": "Antiinflamatorios", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "TIPO_DEPILACION", "etiqueta": "Tipo de depilacion", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "DESORDEN_HORMONAL", "etiqueta": "Desorden hormonal", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "DIABETES_METFORMINA", "etiqueta": "Diabetes (Metformina)", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "HIPOTIROIDISMO", "etiqueta": "Hipotiroidismo", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "KETOCONAZOL", "etiqueta": "Ketoconazol", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "DIURETICOS", "etiqueta": "Diureticos", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "TIPO_VELLO", "etiqueta": "Tipo de vello", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "COLOR_VELLO", "etiqueta": "Color", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "GROSOR_VELLO", "etiqueta": "Grosor", "tipo_campo": "TEXTO", "requerido": false }
+          ]
+        }
+      ]
+    },
+    {
+      "proceso": "Borrado de tatuajes",
+      "secciones": [
+        {
+          "codigo": "PUNTO_E",
+          "nombre": "Evaluacion previa al borrado de tatuajes",
+          "orden": 1,
+          "campos": [
+            { "codigo": "TIEMPO_ANTIGUEDAD", "etiqueta": "Tiempo de antiguedad", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "PROFUNDIDAD_TATUAJE", "etiqueta": "Profundidad del tatuaje", "tipo_campo": "SELECCION", "grupo_opciones": "PROFUNDIDAD_TATUAJE", "requerido": false },
+            { "codigo": "COLOR_TATUAJE", "etiqueta": "Color del tatuaje", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "TIPO_CICATRIZACION", "etiqueta": "Tipo de cicatrizacion", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "PROTECTOR_SOLAR", "etiqueta": "Protector solar", "tipo_campo": "SELECCION", "grupo_opciones": "SI_NO", "requerido": false },
+            { "codigo": "OTROS_CUIDADOS", "etiqueta": "Otros cuidados", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "TIPO_COLOR_PIEL", "etiqueta": "Tipo de color de piel", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "AREA_CORPORAL", "etiqueta": "Area corporal", "tipo_campo": "TEXTO", "requerido": false },
+            { "codigo": "AREA_FACIAL", "etiqueta": "Area facial", "tipo_campo": "TEXTO", "requerido": false }
+          ]
+        }
+      ]
+    }
+  ],
+
+  "alergias": {
+    "_comentario": "El seed NO carga estos catalogos y la ficha clinica los necesita. Llenalos con los productos/tipos que la clinica maneja.",
+    "tipos": [
+      { "nombre": "Medicamento" },
+      { "nombre": "Cosmético" },
+      { "nombre": "Alimento" },
+      { "nombre": "Material" }
+    ],
+    "gravedades": [
+      { "nombre": "Leve" },
+      { "nombre": "Moderada" },
+      { "nombre": "Severa" }
+    ],
+    "productos": [
+      { "nombre": "Latex" },
+      { "nombre": "Acetona" },
+      { "nombre": "Alcohol" },
+      { "nombre": "Iodo" }
+    ]
+  }
+}
