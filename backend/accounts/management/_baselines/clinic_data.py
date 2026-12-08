@@ -410,12 +410,15 @@ def build_plan(payload):
     if not isinstance(fichas_raw, list):
         raise ClinicDataError("'fichas' debe ser una lista.")
     declared_processes = {t["proceso"] for t in treatments}
+    sector_por_tratamiento = {t["proceso"]: t["sector"] for t in treatments}
     fichas = []
+    secciones_vistas = {}
     for raw in fichas_raw:
         if not isinstance(raw, dict):
             raise ClinicDataError("Cada ficha debe ser un objeto.")
         proceso = _text(raw, "proceso")
         sector = _text(raw, "sector").upper()
+        sector_code = sector or sector_por_tratamiento.get(proceso, "")
         if not proceso and not sector:
             raise ClinicDataError("Cada ficha necesita 'proceso' o 'sector'.")
         if proceso and proceso not in declared_processes:
@@ -441,6 +444,36 @@ def build_plan(payload):
             codigo = _text(section_raw, "codigo").upper()
             if not codigo:
                 raise ClinicDataError(f"{context}: falta 'codigo' en una seccion.")
+            # El backend deduplica las secciones por (sector, codigo) y se
+            # queda con la MAS ANTIGUA. Si el archivo declara una ficha bajo
+            # otro tratamiento del mismo sector, sus campos quedarian en una
+            # seccion que nunca se muestra: se avisa en vez de dejar dos
+            # copias que confunden.
+            if sector_code:
+                clave_sector = (sector_code, codigo)
+                if clave_sector in secciones_vistas:
+                    raise ClinicDataError(
+                        f"{context}: el sector '{sector_code}' ya tiene la "
+                        f"seccion '{codigo}' declarada bajo el tratamiento "
+                        f"'{secciones_vistas[clave_sector]}'. La ficha se "
+                        "resuelve por sector: no puede haber dos copias."
+                    )
+                secciones_vistas[clave_sector] = proceso
+                sombra = FichaSeccion.objects.filter(
+                    sector__codigo=sector_code, codigo=codigo
+                ).exclude(proc_estetico__proceso=proceso).first()
+                if sombra is not None:
+                    ya_de = (
+                        sombra.proc_estetico.proceso
+                        if sombra.proc_estetico
+                        else "(sin tratamiento)"
+                    )
+                    raise ClinicDataError(
+                        f"{context}: la seccion '{codigo}' del sector "
+                        f"'{sector_code}' ya existe bajo el tratamiento "
+                        f"'{ya_de}'. La ficha se resuelve por sector: declara "
+                        "la del tratamiento que ya la tiene."
+                    )
             fields = []
             for field_raw in section_raw.get("campos") or []:
                 if not isinstance(field_raw, dict):

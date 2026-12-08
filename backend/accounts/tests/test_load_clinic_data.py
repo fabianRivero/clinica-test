@@ -724,6 +724,45 @@ class LoadClinicDataTests(TestCase):
 
         self.assertEqual(FichaCampo.objects.count(), 0)
 
+    def test_a_second_section_for_the_same_sector_is_rejected(self):
+        """The ficha resolves by sector: a second copy of the same section
+        under another treatment of that sector would never be shown."""
+        payload = _payload()
+        payload["tratamientos"].append(
+            {
+                "tipo_procedimiento": "Laser",
+                "proceso": "Depilacion laser",
+                "sector": "DEP",
+                "sector_nombre": "Depilacion",
+                "sector_orden": 1,
+                "servicios": [
+                    {"tipo_servicio": "Tratamiento estetico", "precio_base": "750.00"}
+                ],
+            }
+        )
+        payload["fichas"].append(
+            {
+                "proceso": "Depilacion laser",
+                "secciones": [
+                    {
+                        "codigo": "PUNTO_D",
+                        "nombre": "Otra copia",
+                        "orden": 1,
+                        "campos": [
+                            {
+                                "codigo": "TIPO_VELLO",
+                                "etiqueta": "Tipo de vello",
+                                "tipo_campo": "TEXTO",
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
     def test_group_declared_only_in_the_database_keeps_its_link(self):
         """A file that omits an existing group must not wipe the link."""
         GrupoOpciones.objects.create(codigo="Piel", nombre="Tipo de piel")
