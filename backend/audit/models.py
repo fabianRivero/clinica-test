@@ -57,6 +57,7 @@ class AuditLog(models.Model):
     class Action(models.TextChoices):
         SIGNED_URL_ISSUED = "SIGNED_URL_ISSUED", "Signed URL issued"
         SIGNED_URL_DENIED = "SIGNED_URL_DENIED", "Signed URL denied"
+        MEDIA_PURGED = "MEDIA_PURGED", "Media purged"
 
     id = models.BigAutoField(primary_key=True)
     user = models.ForeignKey(

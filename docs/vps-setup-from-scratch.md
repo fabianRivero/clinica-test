@@ -2160,6 +2160,83 @@ Tres causas comunes:
 
 ---
 
+## 11.8. Política de retención de media (`purge_media`)
+
+Cada tratamiento genera documentos nuevos (ficha clínica, fotos antes/después,
+comprobantes), así que el object storage **crece por tratamiento**, no por
+cliente. `manage.py purge_media` borra los archivos cuya fila supere la
+ventana de retención.
+
+### Tiers (qué se puede tocar y con qué flag)
+
+| Tier | Prefijos | Flag | Por qué |
+|---|---|---|---|
+| `policy` | `tickets_adjuntos/`, `conversiones/borradores/` | (ninguno) | Material de soporte y borradores regenerables: no tienen valor legal ni clínico. Es lo único que corre por defecto. |
+| `fiscal` | `comprobantes_pagos/`, `comprobantes_citas/`, `facturas_gastos/` | `--allow-fiscal` | Son respaldo contable: la retención contable boliviana no la decide el comando. |
+| `clinical` | `fichas_clinicas/`, `citas/`, `operaciones/` | `--allow-clinical` | Forman parte de la historia clínica: la copia digital es redundante **solo si** el expediente físico está archivado (RM 0090/2008 art. 5.1.6: el deber es preservar la información clínica, no el documento original). |
+
+`pagos_qr/` no es purgable: es configuración viva, no un documento histórico.
+
+### Procedimiento (nunca de una)
+
+```bash
+# 1. SIEMPRE primero el dry-run: no borra nada, solo informa.
+sudo -u www-data env/bin/python manage.py purge_media --older-than-days=180
+
+# 2. Revisá el reporte: candidatos por prefijo, bytes, omitidos, ausentes.
+
+# 3. Recién ahí, con el flag del tier y el visto bueno:
+sudo -u www-data env/bin/python manage.py purge_media \
+  --older-than-days=180 --allow-fiscal --execute
+```
+
+### Guardas (por eso es un comando y no un script)
+
+- **Dry-run por defecto**: sin `--execute` no se borra nada.
+- **Lista de retención (`--skip-ids`)**: el tier clínico la **exige**. Los
+  expedientes que la RM 0090/2008 art. 32 manda a "sección especial"
+  (solicitados por un tribunal, auditoría externa, peritaje) se listan ahí
+  (`app.Modelo:pk`). Si no hay ninguno, se declara
+  `--sin-retencion-especial`. Una lista con comentarios **no** cumple.
+- **Hold de pagos**: solo se purga el comprobante de un pago `APROBADO`.
+  Un comprobante pendiente, rechazado o cancelado es evidencia de un
+  reclamo o de una devolución: se queda.
+- **Chequeo de ruta**: un objeto cuya clave no empiece por el prefijo del
+  target nunca se borra (las filas legacy apuntan a cualquier lado).
+- **Auditoría**: una fila de `AuditLog` (`MEDIA_PURGED`) por objeto borrado,
+  escrita **antes** del borrado. Si el borrado falla, la fila se anota con
+  el fallo en vez de afirmar un purge que no ocurrió.
+- **Sin efectos de negocio**: las filas se liberan con `UPDATE`, no con
+  `save()` → un purge nunca recalcula estados de cuota ni cambia el estado
+  de cuenta de un paciente.
+- **Límite** (`--limit`, default 1000) y reporte por prefijo.
+
+### Antes de automatizarlo
+
+- [ ] **Copia verificada previa**: Spaces no versiona objetos y el bucket no
+      tiene versioning → un borrado es irreversible. Confirmá que hay una
+      copia de los objetos antes de la primera corrida con `--execute`.
+- [ ] **Retención contable confirmada** con el cliente (qué plazo aplica a
+      comprobantes y facturas de proveedor en Bolivia) antes de usar
+      `--allow-fiscal`.
+- [ ] **Expediente físico archivado** para el periodo que se va a purgar.
+- [ ] El **audit log** es la prueba de custodia: la fila `MEDIA_PURGED` es
+      el respaldo de que ese documento se movió al archivo físico.
+
+### Comandos
+
+| Comando | Qué hace |
+|---|---|
+| `manage.py purge_media --older-than-days N` | Reporta qué se borraría. No borra nada. |
+| `manage.py purge_media --older-than-days N --prefix tickets_adjuntos/ --execute` | Purga un prefijo concreto (tier `policy`). |
+| `manage.py purge_media --older-than-days N --allow-fiscal --execute` | Purga el tier fiscal. |
+| `manage.py purge_media --older-than-days N --allow-clinical --skip-ids /ruta/hold.txt --execute` | Purga el tier clínico con la lista de retención especial. |
+| `manage.py purge_media --older-than-days N --allow-clinical --sin-retencion-especial --execute` | Purga el tier clínico declarando que no hay expedientes en retención especial. |
+
+Ventana por defecto: `MEDIA_PURGE_DAYS` (fallback 180 días).
+
+---
+
 ## Anexo A — Tabla comparativa de cambios desde la versión anterior
 
 Esta tabla documenta los cambios más importantes entre la versión vieja de esta guía (pre-Q4 2026) y la versión actual. Útil si venís de operar con la versión anterior y querés entender qué cambió.
@@ -2256,6 +2333,7 @@ Lista de management commands custom del proyecto (los de Django no se listan). T
 | `purge_data_keep_admin` | `accounts` | Wipe de datos de negocio preservando usuarios admin. |
 | `create_backup` | `backups` | Dump de la DB + retención. **Ver `docs/backups.md`.** |
 | `backfill_media` | `config` | Sube archivos de `MEDIA_ROOT` al bucket S3. Parte de cloud-storage-migration. |
+| `purge_media` | `config` | Purga media por antigüedad (retención). Dry-run por defecto; tiers `policy`/`fiscal`/`clinical` con flags; lista de retención obligatoria en el tier clínico. Ver §11.8. |
 | `audit_log_retention` | `config` | Borra filas de `AuditLog` con más de `--days` (default 90). |
 | `normalize_draft_templates` | `biometric` | Reescribe valores `bytes`-typed en conversion drafts a base64. |
 | `reconcile_pending_cascades` | `dp4500_integration` | Reconcilia cascadas pendientes entre el sistema y DP4500. |
