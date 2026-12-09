@@ -441,11 +441,23 @@ def _operation_detail(operacion, request=None):
     ficha = getattr(operacion, "ficha_clinica", None)
     huella = getattr(operacion.paciente, "huella_biometrica", None)
     procedure = operacion.servicio_config.proc_estetico
-    document_field = ficha.documento_escaneado if ficha else None
-    # Bucket-relative path (``fichas_clinicas/...``), never an absolute
-    # URL: the frontend resolves it through ``useSignedUrl``.
-    document_url = document_field.name if document_field else ""
-    document_name = PurePosixPath(document_field.name).name if document_field else ""
+    # Cada documento adjunto de la ficha es una fila propia: se devuelven
+    # todos, con su ruta relativa al bucket (nunca una URL absoluta: el
+    # frontend los resuelve con useSignedUrl).
+    documentos = []
+    if ficha is not None:
+        for documento in ficha.documentos.all():
+            if not documento.archivo:
+                continue
+            documentos.append(
+                {
+                    "url": documento.archivo.name,
+                    "name": PurePosixPath(documento.archivo.name).name,
+                }
+            )
+    document_field = documentos[0]["url"] if documentos else ""
+    document_name = documentos[0]["name"] if documentos else ""
+    document_url = document_field
 
     def _photo_to_payload(foto):
         url = foto.imagen.name
@@ -542,6 +554,8 @@ def _operation_detail(operacion, request=None):
         "medicalRecordNotes": ficha.observaciones if ficha and ficha.observaciones else "Sin observaciones registradas.",
         "documentPdfUrl": document_url,
         "documentPdfName": document_name,
+        # Todos los documentos de la ficha, no solo el primero.
+        "documents": documentos,
         "hasBiometricEnrollment": bool(huella and huella.activo),
         "biometricMockTemplate": "" if settings.BIOMETRIC_SUSPENDED else (huella.template_biometrico if huella and huella.proveedor == HuellaBiometricaCliente.Proveedor.MOCK_LEGACY else ""),
         "appointments": [

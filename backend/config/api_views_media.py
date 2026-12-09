@@ -42,7 +42,7 @@ from accounts.models import Usuario
 from audit.services import AuditWriteFailure, write_audit_log
 from config.api_helpers import json_response
 from operations.models import OperacionFoto
-from clinical.models import FichaClinica
+from clinical.models import FichaClinica, FichaClinicaDocumento
 from notifications.models import Ticket, TicketMessage
 
 
@@ -194,15 +194,18 @@ def _admin_sucursal_of(user: Usuario, branch_id: Optional[int]) -> bool:
 
 def _resolve_ficha_branch(path: str) -> Optional[int]:
     """Try to resolve a ``fichas_clinicas/...`` path to its owning
-    branch via the ``FichaClinica.operacion.paciente.sucursal_origen``
-    chain. Returns ``None`` when no row owns the path (stale key) or
-    the path is malformed for the lookup.
+    branch via the ``FichaClinicaDocumento.ficha.operacion.paciente.
+    sucursal_origen`` chain. Returns ``None`` when no row owns the path
+    (stale key) or the path is malformed for the lookup.
     """
-    ficha = (
-        FichaClinica.objects.filter(documento_escaneado=path)
-        .select_related("operacion__paciente")
+    documento = (
+        FichaClinicaDocumento.objects.filter(archivo=path)
+        .select_related("ficha__operacion__paciente")
         .first()
     )
+    if documento is None:
+        return None
+    ficha = documento.ficha
     if ficha is None or ficha.operacion is None or ficha.operacion.paciente is None:
         return None
     return ficha.operacion.paciente.sucursal_origen_id
@@ -212,11 +215,14 @@ def _resolve_ficha_owner_cliente_id(path: str) -> Optional[int]:
     """Try to resolve a ``fichas_clinicas/...`` path to its owning
     ``Cliente.id`` (used by the cliente-self rule).
     """
-    ficha = (
-        FichaClinica.objects.filter(documento_escaneado=path)
-        .select_related("operacion__paciente")
+    documento = (
+        FichaClinicaDocumento.objects.filter(archivo=path)
+        .select_related("ficha__operacion__paciente")
         .first()
     )
+    if documento is None:
+        return None
+    ficha = documento.ficha
     if ficha is None or ficha.operacion is None or ficha.operacion.paciente is None:
         return None
     return ficha.operacion.paciente_id
@@ -551,12 +557,12 @@ def _resolve_authorization_rule(
             and user.cliente is not None
             and user.cliente.id == cliente_id
         ):
-            return True, "cliente_self", "clinical.FichaClinica.documento_escaneado"
+            return True, "cliente_self", "clinical.FichaClinicaDocumento.archivo"
         # admin_sucursal (own branch)
         if _admin_sucursal_of(user, branch_id):
-            return True, "admin_sucursal", "clinical.FichaClinica.documento_escaneado"
+            return True, "admin_sucursal", "clinical.FichaClinicaDocumento.archivo"
         # Stale key (no ficha row owns the path) — non-admin denied.
-        return False, "", "clinical.FichaClinica.documento_escaneado"
+        return False, "", "clinical.FichaClinicaDocumento.archivo"
 
     if prefix == "citas/":
         branch_id = _resolve_cita_branch(path)
@@ -699,7 +705,7 @@ def _resource_type_for(path: str) -> str:
     """
     prefix = path.split("/", 1)[0] + "/"
     if prefix == "fichas_clinicas/":
-        return "clinical.FichaClinica.documento_escaneado"
+        return "clinical.FichaClinicaDocumento.archivo"
     if prefix == "citas/":
         return "operations.CitaMedica.foto_antes"
     if prefix == "operaciones/":

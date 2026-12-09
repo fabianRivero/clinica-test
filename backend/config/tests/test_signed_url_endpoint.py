@@ -245,14 +245,10 @@ def _seed_graph(testcase: "_SignedUrlEndpointTests"):
 
     testcase.ficha_a_pdf = "fichas_clinicas/2026/10/a.pdf"
     testcase.ficha_b_pdf = "fichas_clinicas/2026/10/b.pdf"
-    FichaClinica.objects.create(
-        operacion=testcase.operacion_a,
-        documento_escaneado=testcase.ficha_a_pdf,
-    )
-    FichaClinica.objects.create(
-        operacion=testcase.operacion_b,
-        documento_escaneado=testcase.ficha_b_pdf,
-    )
+    ficha_a = FichaClinica.objects.create(operacion=testcase.operacion_a)
+    ficha_a.documentos.create(archivo=testcase.ficha_a_pdf)
+    ficha_b = FichaClinica.objects.create(operacion=testcase.operacion_b)
+    ficha_b.documentos.create(archivo=testcase.ficha_b_pdf)
 
     # Seed an operation photo on operacion_a so we have a
     # ``fotos_operacion/`` test target if needed.
@@ -557,7 +553,7 @@ class AuditWriteFailureTranslationTests(TestCase):
                     user_role="",
                     action="SIGNED_URL_ISSUED",
                     resource_path="fichas_clinicas/2026/10/a.pdf",
-                    resource_type="clinical.FichaClinica.documento_escaneado",
+                    resource_type="clinical.FichaClinicaDocumento.archivo",
                     client_ip=None,
                     user_agent="",
                     expires_at=None,
@@ -569,7 +565,7 @@ class AuditWriteFailureTranslationTests(TestCase):
             user_role="CLIENTE",
             action="SIGNED_URL_ISSUED",
             resource_path="fichas_clinicas/2026/10/a.pdf",
-            resource_type="clinical.FichaClinica.documento_escaneado",
+            resource_type="clinical.FichaClinicaDocumento.archivo",
             client_ip="127.0.0.1",
             user_agent="Mozilla/5.0",
             expires_at=None,
