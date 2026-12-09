@@ -317,6 +317,37 @@ class FichaCampo(TimeStampedModel):
         return self.etiqueta
 
 
+class FichaClinicaDocumento(TimeStampedModel):
+    """A document (PDF or image) attached to a medical record.
+
+    The scanned ficha used to live in a single ``FileField`` on
+    ``FichaClinica``, so a record could carry only one attachment. A clinic
+    that scans a signed consent, an analysis and a treatment plan needs
+    more than one, so each document is a row of its own, ordered.
+    """
+
+    ficha = models.ForeignKey(
+        "clinical.FichaClinica",
+        on_delete=models.CASCADE,
+        related_name="documentos",
+    )
+    archivo = models.FileField(
+        upload_to="fichas_clinicas/%Y/%m/",
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png", "webp"])],
+    )
+    orden = models.PositiveIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "ficha_clinica_documentos"
+        ordering = ("orden", "id")
+
+    def __str__(self):
+        return self.archivo.name or f"Documento {self.pk}"
+
+
 class FichaRespuestaCampo(TimeStampedModel):
     ficha = models.ForeignKey(
         "clinical.FichaClinica",
