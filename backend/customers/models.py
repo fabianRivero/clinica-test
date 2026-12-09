@@ -2,6 +2,7 @@ import secrets
 import string
 
 from django.conf import settings
+from django.core.validators import FileExtensionValidator
 from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
@@ -148,6 +149,36 @@ class ProspectoConversionBorrador(TimeStampedModel):
 
     def __str__(self):
         return f"Borrador conversion - {self.prospecto}"
+
+
+class ProspectoConversionBorradorDocumento(TimeStampedModel):
+    """A document uploaded in the conversion wizard.
+
+    The wizard keeps the uploaded files in its draft until the conversion
+    closes, so a tab left open overnight does not lose them. Each document
+    is a row of its own: a record can carry several.
+    """
+
+    borrador = models.ForeignKey(
+        "customers.ProspectoConversionBorrador",
+        on_delete=models.CASCADE,
+        related_name="documentos",
+    )
+    archivo = models.FileField(
+        upload_to="conversiones/borradores/",
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(["pdf", "jpg", "jpeg", "png", "webp"])],
+    )
+    orden = models.PositiveIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "prospectos_conversion_borrador_documentos"
+        ordering = ("orden", "id")
+
+    def __str__(self):
+        return self.archivo.name or f"Documento {self.pk}"
 
 
 class Cliente(TimeStampedModel):
