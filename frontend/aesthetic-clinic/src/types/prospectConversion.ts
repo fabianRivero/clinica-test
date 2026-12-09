@@ -172,6 +172,11 @@ export type ProspectConversionDraft = {
   operationData: ProspectConversionOperationData
   medicalData: ProspectConversionMedicalData
   biometricData: ProspectConversionBiometricData
+  /**
+   * Documents already uploaded in the wizard. The frontend downloads them
+   * so that saving the step again does not drop them.
+   */
+  documents?: Array<{ name: string; url: string }>
 }
 
 export type ProspectConversionServiceConfig = {

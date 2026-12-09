@@ -27,7 +27,7 @@ import {
   finalizeAdminDirectClientCreation,
   getAdminPayments,
 } from '../../../services/api/admin'
-import { mergeDocumentFiles } from '../../../services/api/medicalDocuments'
+import { mergeDocumentFiles, recoverDraftDocuments } from '../../../services/api/medicalDocuments'
 import type {
   ConversionStep,
   ProspectConversionBiometricData,
@@ -281,7 +281,9 @@ export function useConversionWizard({ prospectId, clientId, mode }: UseConversio
 
         setMedicalForm(_normalizeMedicalData(response.draft.medicalData))
         setBiometricForm(response.draft.biometricData)
-        setMedicalDocumentFiles([])
+        setMedicalDocumentFiles(
+          await recoverDraftDocuments(response.draft.documents),
+        )
         setActiveStep(getInitialStep(response.draft))
         const now = new Date()
         const month = now.getMonth() + 1

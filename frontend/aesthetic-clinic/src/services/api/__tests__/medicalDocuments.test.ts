@@ -1,13 +1,15 @@
 /** Tests for the medical-record documents helper. */
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { __resetSignedUrlCacheForTests } from '../../media'
 import {
   MAX_MEDICAL_DOCUMENT_BYTES,
   MAX_MEDICAL_DOCUMENTS,
   appendMedicalDocuments,
   isAllowedDocument,
   mergeDocumentFiles,
+  recoverDraftDocuments,
 } from '../medicalDocuments'
 
 function fakeFile(name: string, size = 1024): File {
@@ -93,5 +95,66 @@ describe('appendMedicalDocuments', () => {
     appendMedicalDocuments(formData, [])
 
     expect(formData.getAll('documentos')).toHaveLength(0)
+  })
+})
+
+describe('recoverDraftDocuments', () => {
+  const originalFetch = global.fetch
+
+  beforeEach(() => {
+    __resetSignedUrlCacheForTests()
+  })
+
+  afterEach(() => {
+    global.fetch = originalFetch
+    vi.restoreAllMocks()
+  })
+
+  it('downloads the documents the draft already holds', async () => {
+    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/media/signed-url/')) {
+        return new Response(
+          JSON.stringify({
+            url: 'https://bucket.example/fichas/a.pdf',
+            expires_at: '2026-12-09T15:15:00Z',
+            ttl_seconds: 900,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response('%PDF-1.4', { status: 200 })
+    }) as unknown as typeof fetch
+
+    const files = await recoverDraftDocuments([
+      { name: 'consentimiento.pdf', url: 'fichas_clinicas/a.pdf' },
+    ])
+
+    expect(files).toHaveLength(1)
+    expect(files[0].name).toBe('consentimiento.pdf')
+    expect(files[0].size).toBe(8)
+  })
+
+  it('skips a document that cannot be downloaded', async () => {
+    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/api/media/signed-url/')) {
+        return new Response(
+          JSON.stringify({
+            url: 'https://bucket.example/fichas/a.pdf',
+            expires_at: '2026-12-09T15:15:00Z',
+            ttl_seconds: 900,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      }
+      return new Response('nope', { status: 404 })
+    }) as unknown as typeof fetch
+
+    const files = await recoverDraftDocuments([
+      { name: 'consentimiento.pdf', url: 'fichas_clinicas/a.pdf' },
+    ])
+
+    expect(files).toHaveLength(0)
   })
 })

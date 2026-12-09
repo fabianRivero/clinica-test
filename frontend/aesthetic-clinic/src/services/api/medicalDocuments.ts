@@ -7,6 +7,8 @@
  * can be tested without mounting React.
  */
 
+import { fetchSignedUrl } from '../media'
+
 /** Maximum number of documents a medical record can carry. */
 export const MAX_MEDICAL_DOCUMENTS = 5
 
@@ -84,4 +86,33 @@ export function appendMedicalDocuments(formData: FormData, documents: File[] = [
       formData.append('documentos', file)
     }
   })
+}
+
+/**
+ * Download the documents the wizard already stored in the draft.
+ *
+ * Saving the medical step replaces the draft's documents, so the files
+ * that were uploaded earlier have to travel again — otherwise reopening
+ * the wizard and saving it would drop them. A document that cannot be
+ * downloaded is skipped instead of breaking the wizard: the professional
+ * can upload it again.
+ */
+export async function recoverDraftDocuments(
+  documents: Array<{ name: string; url: string }> = [],
+): Promise<File[]> {
+  const files: File[] = []
+  for (const document of documents) {
+    try {
+      const { url } = await fetchSignedUrl(document.url)
+      const response = await fetch(url)
+      if (!response.ok) {
+        continue
+      }
+      const blob = await response.blob()
+      files.push(new File([blob], document.name, { type: blob.type }))
+    } catch {
+      // Sin documento: el wizard sigue y el profesional puede volver a subirlo.
+    }
+  }
+  return files
 }

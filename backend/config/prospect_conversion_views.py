@@ -4,6 +4,7 @@ import logging
 import os
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from pathlib import PurePosixPath
 
 from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -668,6 +669,16 @@ def _serialize_draft(draft):
         },
         "medicalData": medical_data,
         "biometricData": _serialized_biometric_data(initial_biometric_data, draft),
+        # Los documentos que el wizard ya subio: el frontend los recupera
+        # para poder reenviarlos (y asi no perderlos al guardar de nuevo).
+        "documents": [
+            {
+                "name": PurePosixPath(documento.archivo.name).name,
+                "url": documento.archivo.name,
+            }
+            for documento in draft.documentos.all()
+            if documento.archivo
+        ],
     }
 
 

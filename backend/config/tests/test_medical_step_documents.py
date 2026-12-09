@@ -208,6 +208,20 @@ class MedicalStepMultipleDocumentsTests(TestCase):
             "the replaced document must not stay in the bucket",
         )
 
+    def test_the_draft_returns_its_documents(self):
+        """El borrador los lista para que el frontend los recupere."""
+        self._post([SimpleUploadedFile("consentimiento.pdf", b"%PDF-1.4")])
+
+        response = self.client.get(
+            f"/api/admin/prospectos/{self.prospecto.pk}/conversion/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        documents = response.json()["draft"]["documents"]
+        self.assertEqual(len(documents), 1)
+        self.assertTrue(documents[0]["name"].startswith("consentimiento"))
+        self.assertTrue(documents[0]["url"].startswith("conversiones/borradores/"))
+
 
 class DraftDocumentsIntoTheRecordTests(TestCase):
     """A document kept in the draft ends up in the record's own folder.
