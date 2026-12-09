@@ -238,6 +238,7 @@ class MedicalFormBySectorTests(TestCase):
         # the duplicate-PUNTO_D field IDs (from the manchas
         # section) "not in procedure", this dict will be
         # non-empty.
+        errors = errors or {}
         not_in_procedure = {
             key: value for key, value in errors.items()
             if "no pertenece" in value

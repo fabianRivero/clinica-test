@@ -126,15 +126,21 @@ class ClinicBusinessTests(TestCase):
         self.assertIn("zonaEspecifica", errors)
 
     def test_step_3_mandatory_medical_analysis(self):
-        """El paso 3 debe exigir analisis estetico (Piel, Deshidratacion, Grosor)."""
+        """El paso 3 ya no exige el analisis estetico.
+
+        Los tres catalogos compartidos (tipo de piel, grado de deshidratacion
+        y grosor) caen en su valor por defecto, asi que el paso avanza aunque
+        la professional no los elija. Si el default no esta en la base, el
+        error lo dice explicitamente.
+        """
         prospecto = Prospecto.objects.create(primer_nombre="Test", apellido_paterno="Med", sucursal_registro=self.suc_sur)
         self._borrador(prospecto, self.admin_sur, operacion_completada=True)
         # Necesitamos el PDF ficticio para que no falle por falta de archivo (usando mock o simulando multipart)
         from django.core.files.uploadedfile import SimpleUploadedFile
         pdf_file = SimpleUploadedFile("ficha.pdf", b"file_content", content_type="application/pdf")
-        
+
         url = f'/api/admin/prospectos/{prospecto.id}/conversion/paso-3/'
-        
+
         # Datos medicos sin analisis estetico
         medical_data = {
             "fechaFicha": str(timezone.localdate()),
@@ -144,16 +150,29 @@ class ClinicBusinessTests(TestCase):
                 "grosorPielId": ""
             }
         }
-        
+
         response = self.client_sur.post(url, {
             "payload": json.dumps(medical_data),
             "documentoEscaneado": pdf_file
         })
-        
+
+        # Sin los catalogos por defecto en la base, el error es explicito.
         self.assertEqual(response.status_code, 400)
         errors = response.json().get('errors', {})
         self.assertIn("analisisEstetico.tipoPielId", errors)
-        self.assertIn("analisisEstetico.gradoDeshidratacionId", errors)
+        self.assertIn("analisisEstetico.grosorPielId", errors)
+
+        # Con los defaults cargados, el paso 3 avanza sin analisis.
+        TipoPiel.objects.get_or_create(nombre="Piel normal", defaults={"orden": 1})
+        GradoDeshidratacion.objects.get_or_create(nombre="Leve", defaults={"orden": 1})
+        GrosorPiel.objects.get_or_create(nombre="Media", defaults={"orden": 1})
+
+        response = self.client_sur.post(url, {
+            "payload": json.dumps(medical_data),
+            "documentoEscaneado": pdf_file
+        })
+
+        self.assertEqual(response.status_code, 200)
 
     # --- TESTS DE ESPECIALISTAS ---
 
