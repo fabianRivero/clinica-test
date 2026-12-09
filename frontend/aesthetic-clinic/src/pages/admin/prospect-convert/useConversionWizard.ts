@@ -27,6 +27,7 @@ import {
   finalizeAdminDirectClientCreation,
   getAdminPayments,
 } from '../../../services/api/admin'
+import { mergeDocumentFiles } from '../../../services/api/medicalDocuments'
 import type {
   ConversionStep,
   ProspectConversionBiometricData,
@@ -97,7 +98,7 @@ type UseConversionWizardReturn = {
   biometricModalOpen: boolean
   biometricModalSubjectName: string
   biometricSuspended: boolean
-  medicalDocumentFile: File | null
+  medicalDocumentFiles: File[]
   paymentQrImageUrl: string
   qrModalOpen: boolean
   shouldRegisterFirstPayment: boolean
@@ -129,6 +130,7 @@ type UseConversionWizardReturn = {
   updateDueDate: (index: number, value: string) => void
   handleMedicalChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void
   handleMedicalDocumentChange: (event: ChangeEvent<HTMLInputElement>) => void
+  handleRemoveMedicalDocument: (index: number) => void
   updateAntecedente: (index: number, key: keyof ProspectConversionAntecedente, value: string) => void
   updateImplante: (index: number, key: keyof ProspectConversionImplante, value: string) => void
   updateCirugia: (index: number, key: keyof ProspectConversionCirugia, value: string) => void
@@ -204,7 +206,7 @@ export function useConversionWizard({ prospectId, clientId, mode }: UseConversio
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [medicalDocumentFile, setMedicalDocumentFile] = useState<File | null>(null)
+  const [medicalDocumentFiles, setMedicalDocumentFiles] = useState<File[]>([])
   const [userForm, setUserForm] = useState<ProspectConversionUserData | null>(null)
   const [operationForm, setOperationForm] = useState<ProspectConversionOperationData | null>(null)
   const [medicalForm, setMedicalForm] = useState<ProspectConversionMedicalData | null>(null)
@@ -279,7 +281,7 @@ export function useConversionWizard({ prospectId, clientId, mode }: UseConversio
 
         setMedicalForm(_normalizeMedicalData(response.draft.medicalData))
         setBiometricForm(response.draft.biometricData)
-        setMedicalDocumentFile(null)
+        setMedicalDocumentFiles([])
         setActiveStep(getInitialStep(response.draft))
         const now = new Date()
         const month = now.getMonth() + 1
@@ -481,8 +483,21 @@ export function useConversionWizard({ prospectId, clientId, mode }: UseConversio
   }
 
   const handleMedicalDocumentChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const nextFile = event.target.files?.[0] || null
-    setMedicalDocumentFile(nextFile)
+    const selected = Array.from(event.target.files || [])
+    const { files, error } = mergeDocumentFiles(medicalDocumentFiles, selected)
+    setMedicalDocumentFiles(files)
+    setFieldErrors((current) => ({
+      ...current,
+      documentoFicha: error,
+    }))
+    setSubmitError(null)
+    // Se vacia el input para que volver a elegir el mismo archivo vuelva a
+    // disparar el evento (el navegador no repite el change si no cambia).
+    event.target.value = ''
+  }
+
+  const handleRemoveMedicalDocument = (index: number) => {
+    setMedicalDocumentFiles((current) => current.filter((_, position) => position !== index))
     setFieldErrors((current) => ({
       ...current,
       documentoFicha: '',
@@ -679,12 +694,12 @@ export function useConversionWizard({ prospectId, clientId, mode }: UseConversio
     setIsSaving(true)
     try {
       const saveResponse = isReactivation
-        ? await saveAdminClientReactivationMedicalStep(clientId, medicalForm, medicalDocumentFile || undefined)
+        ? await saveAdminClientReactivationMedicalStep(clientId, medicalForm, medicalDocumentFiles)
         : isDirect
           ? await requireDirectDraftId(directDraftId, () =>
-              saveAdminDirectClientMedicalStep(directDraftId as number, medicalForm),
+              saveAdminDirectClientMedicalStep(directDraftId as number, medicalForm, medicalDocumentFiles),
             )
-          : await saveAdminProspectConversionMedicalStep(prospectId, medicalForm)
+          : await saveAdminProspectConversionMedicalStep(prospectId, medicalForm, medicalDocumentFiles)
       applyResponse(saveResponse)
       setActiveStep(4)
     } catch (requestError) {
@@ -971,16 +986,16 @@ export function useConversionWizard({ prospectId, clientId, mode }: UseConversio
           }
         : undefined
       const finalizeResponse = isReactivation
-        ? await finalizeAdminClientReactivation(clientId, medicalDocumentFile || undefined, firstPaymentPayload)
+        ? await finalizeAdminClientReactivation(clientId, medicalDocumentFiles, firstPaymentPayload)
         : isDirect
           ? await requireDirectDraftId(directDraftId, () =>
               finalizeAdminDirectClientCreation(
                 directDraftId as number,
-                medicalDocumentFile || undefined,
+                medicalDocumentFiles,
                 firstPaymentPayload,
               ),
             )
-          : await finalizeAdminProspectConversion(prospectId, medicalDocumentFile || undefined, firstPaymentPayload)
+          : await finalizeAdminProspectConversion(prospectId, medicalDocumentFiles, firstPaymentPayload)
       const notificationTitle = isReactivation
         ? 'Reactivación exitosa'
         : isDirect
@@ -1093,7 +1108,7 @@ resetFeedback()
       ?? (userForm ? `${userForm.primerNombre} ${userForm.apellidoPaterno}`.trim() : '')
       ?? '',
     biometricSuspended,
-    medicalDocumentFile,
+    medicalDocumentFiles,
     paymentQrImageUrl,
     qrModalOpen,
     shouldRegisterFirstPayment,
@@ -1120,6 +1135,7 @@ resetFeedback()
     updateDueDate,
     handleMedicalChange,
     handleMedicalDocumentChange,
+    handleRemoveMedicalDocument,
     updateAntecedente,
     updateImplante,
     updateCirugia,

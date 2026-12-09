@@ -57,7 +57,7 @@ export function AdminProspectConvertPage() {
     biometricModalOpen,
     biometricModalSubjectName,
     biometricSuspended,
-    medicalDocumentFile,
+    medicalDocumentFiles,
     paymentQrImageUrl,
     qrModalOpen,
     setQrModalOpen,
@@ -78,6 +78,7 @@ export function AdminProspectConvertPage() {
     updateDueDate,
     handleMedicalChange,
     handleMedicalDocumentChange,
+    handleRemoveMedicalDocument,
     updateAntecedente,
     updateImplante,
     updateCirugia,
@@ -286,13 +287,14 @@ export function AdminProspectConvertPage() {
         >
           <ConversionStepMedical
             medicalForm={medicalForm}
-            medicalDocumentFile={medicalDocumentFile}
+            medicalDocumentFiles={medicalDocumentFiles}
             data={data}
             fieldErrors={fieldErrors}
             isSaving={isSaving}
             isCancelling={isCancelling}
             onChange={handleMedicalChange}
             onDocumentChange={handleMedicalDocumentChange}
+            onRemoveDocument={handleRemoveMedicalDocument}
             onUpdateAntecedente={updateAntecedente}
             onUpdateImplante={updateImplante}
             onUpdateCirugia={updateCirugia}

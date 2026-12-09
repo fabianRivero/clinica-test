@@ -645,6 +645,12 @@ export type OperationDetailData = {
   medicalRecordNotes: string
   documentPdfUrl: string
   documentPdfName: string
+  /**
+   * Every document attached to the medical record (the consent, the
+   * analysis, the treatment plan). `documentPdfUrl` still points to the
+   * first one for the callers that expect a single file.
+   */
+  documents: Array<{ url: string; name: string }>
   hasBiometricEnrollment: boolean
   appointments: OperationDetailAppointment[]
   quotas: OperationDetailQuota[]

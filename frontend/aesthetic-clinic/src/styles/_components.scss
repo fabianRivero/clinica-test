@@ -1444,6 +1444,38 @@
   background: rgba(250, 252, 252, 0.92);
 }
 
+.document-list {
+  display: grid;
+  gap: var(--spacing-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.document-list__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid rgba(217, 232, 236, 0.9);
+  border-radius: var(--radius-sm);
+  background: rgba(250, 252, 252, 0.92);
+}
+
+.document-list__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-list__size {
+  flex: 0 0 auto;
+  color: var(--color-text-soft);
+  font-size: 0.85rem;
+}
+
 .client-inline-meta {
   display: flex;
   flex-wrap: wrap;

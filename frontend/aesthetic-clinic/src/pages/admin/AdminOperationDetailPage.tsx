@@ -1195,34 +1195,45 @@ const handleSaveSessions = async () => {
           <article className="operation-detail-panel">
             <div className="operation-detail-panel__header">
               <div>
-                <span>Documento escaneado</span>
-                <strong>{operation.documentPdfUrl ? 'Disponible para revisión' : 'No adjuntado'}</strong>
+                <span>Documentos de la ficha</span>
+                <strong>
+                  {operation.documents.length > 0
+                    ? `${operation.documents.length} disponible${operation.documents.length === 1 ? '' : 's'} para revisión`
+                    : 'No adjuntado'}
+                </strong>
               </div>
             </div>
-            {operation.documentPdfUrl ? (
+            {operation.documents.length > 0 ? (
               <div className="document-viewer">
-                <div className="document-viewer__actions">
-                  <SignedLink
-                    className="button button--ghost button--compact"
-                    href={operation.documentPdfUrl}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    Ver PDF
-                  </SignedLink>
-                  <SignedLink
-                    className="button button--compact"
-                    download={operation.documentPdfName || undefined}
-                    href={operation.documentPdfUrl}
-                  >
-                    Descargar PDF
-                  </SignedLink>
-                </div>
+                <ul className="document-list">
+                  {operation.documents.map((document) => (
+                    <li className="document-list__item" key={document.url}>
+                      <span className="document-list__name">{document.name}</span>
+                      <span className="document-viewer__actions">
+                        <SignedLink
+                          className="button button--ghost button--compact"
+                          href={document.url}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          Ver
+                        </SignedLink>
+                        <SignedLink
+                          className="button button--compact"
+                          download={document.name || undefined}
+                          href={document.url}
+                        >
+                          Descargar
+                        </SignedLink>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             ) : (
               <DataState
-                title="Sin documento escaneado"
-                message="Esta operación todavía no tiene un PDF adjunto en la ficha clínica."
+                title="Sin documentos adjuntos"
+                message="Esta operación todavía no tiene documentos en la ficha clínica."
               />
             )}
           </article>

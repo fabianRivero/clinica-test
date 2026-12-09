@@ -92,6 +92,7 @@ import {
   requestDelete,
   patchJsonWithBody,
 } from './apiClient'
+import { appendMedicalDocuments } from './medicalDocuments'
 
 export function getAdminDashboard() {
   return requestJson<DashboardResponse>('/api/admin/dashboard/')
@@ -1159,10 +1160,25 @@ export function saveAdminProspectConversionOperationStep(prospectId: string, pay
   )
 }
 
-export function saveAdminProspectConversionMedicalStep(prospectId: string, payload: ProspectConversionMedicalData) {
-  return requestJsonWithBody<ProspectConversionResponse>(
+/**
+ * Save the medical step of the conversion wizard.
+ *
+ * The step travels as multipart because the documents are part of it: the
+ * backend keeps them in the draft, so a tab closed overnight can recover
+ * them.
+ */
+export function saveAdminProspectConversionMedicalStep(
+  prospectId: string,
+  payload: ProspectConversionMedicalData,
+  documentFiles: File[] = [],
+) {
+  const formData = new FormData()
+  formData.append('payload', JSON.stringify(payload))
+  appendMedicalDocuments(formData, documentFiles)
+
+  return requestFormDataWithBody<ProspectConversionResponse>(
     `/api/admin/prospectos/${prospectId}/conversion/paso-3/`,
-    payload,
+    formData,
   )
 }
 
@@ -1192,13 +1208,11 @@ export type FirstConversionPaymentPayload = {
 
 export function finalizeAdminProspectConversion(
   prospectId: string,
-  documentFile?: File,
+  documentFiles: File[] = [],
   firstPayment?: FirstConversionPaymentPayload,
 ) {
   const formData = new FormData()
-  if (documentFile) {
-    formData.append('documentoFicha', documentFile)
-  }
+  appendMedicalDocuments(formData, documentFiles)
   if (firstPayment) {
     if (firstPayment.paymentMethod) {
       formData.append('primerPagoMetodo', firstPayment.paymentMethod)
@@ -1422,10 +1436,18 @@ export function saveAdminDirectClientOperationStep(directId: number, payload: Pr
   )
 }
 
-export function saveAdminDirectClientMedicalStep(directId: number, payload: ProspectConversionMedicalData) {
-  return requestJsonWithBody<ProspectConversionResponse>(
+export function saveAdminDirectClientMedicalStep(
+  directId: number,
+  payload: ProspectConversionMedicalData,
+  documentFiles: File[] = [],
+) {
+  const formData = new FormData()
+  formData.append('payload', JSON.stringify(payload))
+  appendMedicalDocuments(formData, documentFiles)
+
+  return requestFormDataWithBody<ProspectConversionResponse>(
     `/api/admin/clientes/directo/${directId}/paso-3/`,
-    payload,
+    formData,
   )
 }
 
@@ -1445,13 +1467,11 @@ export function saveAdminDirectClientBiometricStep(directId: number, payload: Pr
  */
 export function finalizeAdminDirectClientCreation(
   directId: number,
-  documentFile?: File,
+  documentFiles: File[] = [],
   firstPayment?: FirstConversionPaymentPayload,
 ) {
   const formData = new FormData()
-  if (documentFile) {
-    formData.append('documentoFicha', documentFile)
-  }
+  appendMedicalDocuments(formData, documentFiles)
   if (firstPayment) {
     if (firstPayment.paymentMethod) {
       formData.append('primerPagoMetodo', firstPayment.paymentMethod)
@@ -1515,12 +1535,14 @@ export function saveAdminClientReactivationOperationStep(clientId: string, paylo
   return requestJsonWithBody<ProspectConversionResponse>(`/api/admin/clientes/${clientId}/reactivar/paso-2/`, payload)
 }
 
-export function saveAdminClientReactivationMedicalStep(clientId: string, payload: ProspectConversionMedicalData, pdfFile?: File) {
+export function saveAdminClientReactivationMedicalStep(
+  clientId: string,
+  payload: ProspectConversionMedicalData,
+  documentFiles: File[] = [],
+) {
   const formData = new FormData()
   formData.append('payload', JSON.stringify(payload))
-  if (pdfFile) {
-    formData.append('documento_escaneado', pdfFile)
-  }
+  appendMedicalDocuments(formData, documentFiles)
 
   return requestFormDataWithBody<ProspectConversionResponse>(`/api/admin/clientes/${clientId}/reactivar/paso-3/`, formData)
 }
@@ -1531,13 +1553,11 @@ export function saveAdminClientReactivationBiometricStep(clientId: string, paylo
 
 export function finalizeAdminClientReactivation(
   clientId: string,
-  pdfFile?: File,
+  documentFiles: File[] = [],
   firstPayment?: FirstConversionPaymentPayload,
 ) {
   const formData = new FormData()
-  if (pdfFile) {
-    formData.append('documento_escaneado', pdfFile)
-  }
+  appendMedicalDocuments(formData, documentFiles)
   if (firstPayment) {
     if (firstPayment.paymentMethod) {
       formData.append('primerPagoMetodo', firstPayment.paymentMethod)

@@ -13,16 +13,30 @@ import type {
 
 import { emptyFieldResponse } from './conversionHelpers'
 import type { FieldErrors } from './conversionHelpers'
+import {
+  MAX_MEDICAL_DOCUMENT_BYTES,
+  MAX_MEDICAL_DOCUMENTS,
+} from '../../../services/api/medicalDocuments'
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  const value = bytes / Math.pow(1024, exponent)
+  const decimals = exponent === 0 ? 0 : value >= 10 ? 1 : 2
+  return `${value.toFixed(decimals)} ${units[exponent]}`
+}
 
 type Props = {
   medicalForm: ProspectConversionMedicalData
-  medicalDocumentFile: File | null
+  medicalDocumentFiles: File[]
   data: ProspectConversionResponse
   fieldErrors: FieldErrors
   isSaving: boolean
   isCancelling: boolean
   onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void
   onDocumentChange: (event: ChangeEvent<HTMLInputElement>) => void
+  onRemoveDocument: (index: number) => void
   onUpdateAntecedente: (index: number, key: keyof ProspectConversionAntecedente, value: string) => void
   onUpdateImplante: (index: number, key: keyof ProspectConversionImplante, value: string) => void
   onUpdateCirugia: (index: number, key: keyof ProspectConversionCirugia, value: string) => void
@@ -223,13 +237,14 @@ function DynamicFieldRenderer({
 
 export function ConversionStepMedical({
   medicalForm,
-  medicalDocumentFile,
+  medicalDocumentFiles,
   data,
   fieldErrors,
   isSaving,
   isCancelling,
   onChange,
   onDocumentChange,
+  onRemoveDocument,
   onUpdateAntecedente,
   onUpdateImplante,
   onUpdateCirugia,
@@ -581,8 +596,8 @@ export function ConversionStepMedical({
       <div className="wizard-block field--full">
         <div className="wizard-block__header">
           <div>
-            <strong>Documento escaneado de la ficha</strong>
-            <p>Adjunta el PDF final escaneado o una foto legible de la ficha. Este archivo se guardará junto a la ficha clínica de la operación.</p>
+            <strong>Documentos de la ficha</strong>
+            <p>Adjunta el PDF final escaneado o las fotos de la ficha. Puedes subir varios archivos: se guardan todos junto a la ficha clínica de la operación.</p>
           </div>
         </div>
         <label className="field field--full">
@@ -590,18 +605,37 @@ export function ConversionStepMedical({
           <input
             accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
             className="input input--file"
+            multiple
             type="file"
             onChange={onDocumentChange}
           />
           <small className="field__hint">
-            {medicalDocumentFile
-              ? `Archivo seleccionado: ${medicalDocumentFile.name}`
-              : 'Debes subir un archivo PDF o imagen (jpg, jpeg, png, webp) antes de pasar a la huella biometrica.'}
+            {medicalDocumentFiles.length > 0
+              ? `${medicalDocumentFiles.length} de ${MAX_MEDICAL_DOCUMENTS} documentos seleccionados.`
+              : `Opcional. Hasta ${MAX_MEDICAL_DOCUMENTS} archivos PDF o imagen (jpg, jpeg, png, webp) de ${MAX_MEDICAL_DOCUMENT_BYTES / (1024 * 1024)} MB cada uno.`}
           </small>
           {fieldErrors.documentoFicha ? (
             <small className="field__error">{fieldErrors.documentoFicha}</small>
           ) : null}
         </label>
+        {medicalDocumentFiles.length > 0 ? (
+          <ul className="document-list field--full">
+            {medicalDocumentFiles.map((file, index) => (
+              <li className="document-list__item" key={`${file.name}-${file.size}-${index}`}>
+                <span className="document-list__name">{file.name}</span>
+                <span className="document-list__size">{formatFileSize(file.size)}</span>
+                <button
+                  className="button button--ghost button--compact"
+                  disabled={isSaving || isCancelling}
+                  type="button"
+                  onClick={() => onRemoveDocument(index)}
+                >
+                  Quitar
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
 
       <div className="form-actions field--full">
