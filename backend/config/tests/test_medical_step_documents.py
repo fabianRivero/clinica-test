@@ -221,6 +221,26 @@ class MedicalStepMultipleDocumentsTests(TestCase):
         self.assertEqual(len(documents), 1)
         self.assertTrue(documents[0]["name"].startswith("consentimiento"))
         self.assertTrue(documents[0]["url"].startswith("conversiones/borradores/"))
+        self.assertTrue(documents[0]["id"])
+
+    def test_the_draft_document_is_served_by_the_backend(self):
+        """El archivo se descarga por el backend (el bucket no es cross-origin)."""
+        self._post([SimpleUploadedFile("consentimiento.pdf", b"%PDF-1.4")])
+        documento_id = self.borrador.documentos.first().pk
+
+        response = self.client.get(
+            f"/api/admin/borradores/documentos/{documento_id}/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn("consentimiento", response["Content-Disposition"])
+        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.4")
+
+    def test_an_unknown_draft_document_is_not_found(self):
+        response = self.client.get("/api/admin/borradores/documentos/999999/")
+
+        self.assertEqual(response.status_code, 404)
 
 
 class DraftDocumentsIntoTheRecordTests(TestCase):

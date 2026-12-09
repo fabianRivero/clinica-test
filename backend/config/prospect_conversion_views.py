@@ -10,6 +10,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models.fields.files import FieldFile
+from django.http import StreamingHttpResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from django.conf import settings
@@ -669,10 +670,12 @@ def _serialize_draft(draft):
         },
         "medicalData": medical_data,
         "biometricData": _serialized_biometric_data(initial_biometric_data, draft),
-        # Los documentos que el wizard ya subio: el frontend los recupera
-        # para poder reenviarlos (y asi no perderlos al guardar de nuevo).
+        # Los documentos que el wizard ya subio: el frontend los descarga
+        # (por el endpoint del borrador) para poder reenviarlos (y asi no
+        # perderlos al guardar de nuevo).
         "documents": [
             {
+                "id": documento.pk,
                 "name": PurePosixPath(documento.archivo.name).name,
                 "url": documento.archivo.name,
             }
@@ -1642,6 +1645,63 @@ def _admin_conversion_detail(draft):
         ],
         "medicalConfig": _serialize_medical_config(service_config),
     }
+
+
+@require_GET
+@admin_required
+def admin_conversion_draft_document(request, documento_id):
+    """Serve a document the wizard uploaded in the draft.
+
+    The wizard keeps the files in the draft so a tab left open overnight
+    can recover them. The frontend needs their content (to send them
+    again when the step is saved) and the bucket does not serve
+    cross-origin downloads, so the file travels through the backend,
+    with the same authorization the signed URL applies.
+    """
+    from config.api_views_media import _resolve_authorization_rule
+
+    documento = (
+        ProspectoConversionBorradorDocumento.objects.filter(pk=documento_id)
+        .select_related("borrador")
+        .first()
+    )
+    if documento is None or not documento.archivo:
+        return json_response({"detail": "El documento no existe."}, status=404)
+
+    permitido, _regla, _tipo = _resolve_authorization_rule(
+        request.user, documento.archivo.name
+    )
+    if not permitido:
+        return json_response(
+            {"detail": "No tienes permisos para acceder a este recurso."},
+            status=403,
+        )
+
+    nombre = PurePosixPath(documento.archivo.name).name
+    try:
+        archivo = documento.archivo.open("rb")
+    except (FileNotFoundError, OSError):
+        return json_response({"detail": "El documento no existe."}, status=404)
+
+    response = StreamingHttpResponse(
+        archivo.chunks(),
+        content_type=_document_content_type(nombre),
+    )
+    response["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    response["Content-Length"] = documento.archivo.size
+    return response
+
+
+def _document_content_type(nombre):
+    """Guess the content type from the file name."""
+    extension = PurePosixPath(nombre).suffix.lower()
+    return {
+        ".pdf": "application/pdf",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+    }.get(extension, "application/octet-stream")
 
 
 @require_GET

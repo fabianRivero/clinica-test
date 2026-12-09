@@ -125,6 +125,7 @@ from config.prospect_conversion_views import (
     admin_client_reactivation_initialize,
     admin_client_reactivation_detail,
     admin_direct_client_initialize,
+    admin_conversion_draft_document,
 )
 
 
@@ -332,6 +333,11 @@ urlpatterns = [
         "prospectos/<int:prospecto_id>/conversion/paso-3/",
         admin_prospect_conversion_medical_step,
         name="admin-prospect-conversion-medical-step-api",
+    ),
+    path(
+        "borradores/documentos/<int:documento_id>/",
+        admin_conversion_draft_document,
+        name="admin-conversion-draft-document-api",
     ),
     path(
         "prospectos/<int:prospecto_id>/conversion/paso-4/",

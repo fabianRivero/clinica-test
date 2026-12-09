@@ -7,7 +7,7 @@
  * can be tested without mounting React.
  */
 
-import { fetchSignedUrl } from '../media'
+import { API_BASE_URL } from './apiClient'
 
 /** Maximum number of documents a medical record can carry. */
 export const MAX_MEDICAL_DOCUMENTS = 5
@@ -93,18 +93,22 @@ export function appendMedicalDocuments(formData: FormData, documents: File[] = [
  *
  * Saving the medical step replaces the draft's documents, so the files
  * that were uploaded earlier have to travel again — otherwise reopening
- * the wizard and saving it would drop them. A document that cannot be
+ * the wizard and saving it would drop them. The file travels through the
+ * backend (the bucket does not serve cross-origin downloads), with the
+ * same session the rest of the app uses. A document that cannot be
  * downloaded is skipped instead of breaking the wizard: the professional
  * can upload it again.
  */
 export async function recoverDraftDocuments(
-  documents: Array<{ name: string; url: string }> = [],
+  documents: Array<{ id: number; name: string; url: string }> = [],
 ): Promise<File[]> {
   const files: File[] = []
   for (const document of documents) {
     try {
-      const { url } = await fetchSignedUrl(document.url)
-      const response = await fetch(url)
+      const response = await fetch(
+        `${API_BASE_URL}/api/admin/borradores/documentos/${document.id}/`,
+        { credentials: 'include' },
+      )
       if (!response.ok) {
         continue
       }

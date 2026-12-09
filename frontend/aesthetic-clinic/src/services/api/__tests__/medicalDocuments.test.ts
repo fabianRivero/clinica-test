@@ -1,8 +1,7 @@
 /** Tests for the medical-record documents helper. */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { __resetSignedUrlCacheForTests } from '../../media'
 import {
   MAX_MEDICAL_DOCUMENT_BYTES,
   MAX_MEDICAL_DOCUMENTS,
@@ -101,10 +100,6 @@ describe('appendMedicalDocuments', () => {
 describe('recoverDraftDocuments', () => {
   const originalFetch = global.fetch
 
-  beforeEach(() => {
-    __resetSignedUrlCacheForTests()
-  })
-
   afterEach(() => {
     global.fetch = originalFetch
     vi.restoreAllMocks()
@@ -113,21 +108,14 @@ describe('recoverDraftDocuments', () => {
   it('downloads the documents the draft already holds', async () => {
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.includes('/api/media/signed-url/')) {
-        return new Response(
-          JSON.stringify({
-            url: 'https://bucket.example/fichas/a.pdf',
-            expires_at: '2026-12-09T15:15:00Z',
-            ttl_seconds: 900,
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        )
+      if (url.includes('/api/admin/borradores/documentos/')) {
+        return new Response('%PDF-1.4', { status: 200 })
       }
-      return new Response('%PDF-1.4', { status: 200 })
+      return new Response('{}', { status: 404 })
     }) as unknown as typeof fetch
 
     const files = await recoverDraftDocuments([
-      { name: 'consentimiento.pdf', url: 'fichas_clinicas/a.pdf' },
+      { id: 7, name: 'consentimiento.pdf', url: 'conversiones/borradores/a.pdf' },
     ])
 
     expect(files).toHaveLength(1)
@@ -136,23 +124,10 @@ describe('recoverDraftDocuments', () => {
   })
 
   it('skips a document that cannot be downloaded', async () => {
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url.includes('/api/media/signed-url/')) {
-        return new Response(
-          JSON.stringify({
-            url: 'https://bucket.example/fichas/a.pdf',
-            expires_at: '2026-12-09T15:15:00Z',
-            ttl_seconds: 900,
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        )
-      }
-      return new Response('nope', { status: 404 })
-    }) as unknown as typeof fetch
+    global.fetch = vi.fn(async () => new Response('nope', { status: 403 })) as unknown as typeof fetch
 
     const files = await recoverDraftDocuments([
-      { name: 'consentimiento.pdf', url: 'fichas_clinicas/a.pdf' },
+      { id: 7, name: 'consentimiento.pdf', url: 'conversiones/borradores/a.pdf' },
     ])
 
     expect(files).toHaveLength(0)
