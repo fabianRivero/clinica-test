@@ -781,14 +781,16 @@ server {
 
     # API
     location /api/ {
-        # Límite de tamaño de upload: 10 MiB. Sin esta línea, Nginx usa
+        # Límite de tamaño de upload: 30 MiB. Sin esta línea, Nginx usa
         # el default de 1m y rechaza comprobantes / documentos con
         # HTTP 413 Request Entity Too Large. El default de Django
         # (DATA_UPLOAD_MAX_MEMORY_SIZE 2.5 MiB) deja pasar más, así
-        # que Nginx es el cuello de botella. Subilo si tu clínica
-        # necesita videos o PDFs pesados; 10m cubre fotos decentes
-        # de celular y escaneos livianos.
-        client_max_body_size 10m;
+        # que Nginx es el cuello de botella.
+        #
+        # La ficha clínica admite hasta 5 documentos de 5 MB cada uno
+        # (25 MB en total) más el payload del formulario y los comprobantes
+        # de pago, así que el límite va con margen: 30m.
+        client_max_body_size 30m;
         proxy_pass http://unix:/var/www/clinica/clinica.sock;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -1947,7 +1949,7 @@ sudo tail -n 20 /var/log/nginx/clinica.error.log
 
 Si ves líneas con `client intended to send too large body`, Nginx es efectivamente quien rechaza.
 
-**Fix permanente:** agregar `client_max_body_size 10m;` dentro del bloque `location /api/ {}` en `/etc/nginx/sites-available/clinica`. La [plantilla de la sección 7](#7-nginx) ya incluye esa línea (10 MiB es el default saludable). Si la config activa no la tiene (ej. setup viejo), agregarla manualmente:
+**Fix permanente:** agregar `client_max_body_size 30m;` dentro del bloque `location /api/ {}` en `/etc/nginx/sites-available/clinica`. La [plantilla de la sección 7](#7-nginx) ya incluye esa línea (30 MiB es el default saludable: la ficha admite 5 documentos de 5 MB más el formulario y los comprobantes). Si la config activa no la tiene (ej. setup viejo), agregarla manualmente:
 
 ```bash
 sudo nano /etc/nginx/sites-available/clinica
