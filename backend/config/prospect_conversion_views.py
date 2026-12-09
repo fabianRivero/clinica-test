@@ -36,7 +36,13 @@ from config.api_helpers import (
     split_amount,
 )
 from config.api_views import _prospect_item
-from customers.models import Cliente, HuellaBiometricaCliente, Prospecto, ProspectoConversionBorrador
+from customers.models import (
+    Cliente,
+    HuellaBiometricaCliente,
+    Prospecto,
+    ProspectoConversionBorrador,
+    ProspectoConversionBorradorDocumento,
+)
 from biometric.models import BiometricAttempt
 from operations.models import Operacion
 from clinical.models import (
@@ -44,6 +50,7 @@ from clinical.models import (
     FichaCampo,
     FichaCirugiaEstetica,
     FichaClinica,
+    FichaClinicaDocumento,
     FichaImplanteInjerto,
     FichaRespuestaCampo,
     FichaRespuestaOpcion,
@@ -138,6 +145,90 @@ def _get_document_file(request, draft=None):
         )
 
     return document, None
+
+
+#: A medical record can carry several documents: the signed consent, the
+#: analysis, the treatment plan. Five is plenty for a clinical record.
+MAX_DOCUMENT_FILES = 5
+#: Maximum size of a single document (5 MB).
+MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
+
+
+def _validate_document_files(documents):
+    """Return an error response when the documents are not acceptable."""
+    if len(documents) > MAX_DOCUMENT_FILES:
+        return json_response(
+            {
+                "detail": (
+                    f"No se pueden adjuntar mas de {MAX_DOCUMENT_FILES} documentos "
+                    "a la ficha."
+                )
+            },
+            status=400,
+        )
+    for document in documents:
+        filename = (document.name or "").lower()
+        if not filename.endswith(_ALLOWED_DOCUMENT_SUFFIXES):
+            return json_response(
+                {
+                    "detail": (
+                        "Los documentos adjuntos deben estar en formato PDF o "
+                        "imagen (jpg, jpeg, png, webp)."
+                    )
+                },
+                status=400,
+            )
+        size = getattr(document, "size", 0) or 0
+        if size > MAX_DOCUMENT_BYTES:
+            return json_response(
+                {
+                    "detail": (
+                        f"El documento '{document.name}' supera el maximo de "
+                        f"{MAX_DOCUMENT_BYTES // (1024 * 1024)} MB."
+                    )
+                },
+                status=400,
+            )
+    return None
+
+
+def _uploaded_documents(request):
+    """Return the documents sent in this request.
+
+    The new key is ``documentos`` (one entry per file). The legacy
+    single-file keys are still accepted so a browser tab opened with the
+    previous build keeps working.
+    """
+    documents = list(request.FILES.getlist("documentos"))
+    for key in (
+        "documento_escaneado",
+        "documentoFicha",
+        "documento_escaneado_pdf",
+        "documentoFichaPdf",
+    ):
+        single = request.FILES.get(key)
+        if single is not None:
+            documents.append(single)
+    return documents
+
+
+def _get_document_files(request, draft=None):
+    """Return the documents that must be attached to the ficha.
+
+    Takes the ones uploaded in this request and, when the wizard is
+    resumed, the ones already stored in the draft.
+    """
+    documents = _uploaded_documents(request)
+    if not documents and draft is not None:
+        documents = [
+            row.archivo for row in draft.documentos.all() if row.archivo
+        ]
+        if not documents and draft.documento_pdf:
+            documents = [draft.documento_pdf]
+    error = _validate_document_files(documents)
+    if error:
+        return None, error
+    return documents, None
 
 
 def _parse_date(value, field_name, errors, *, required=False):
@@ -1687,16 +1778,21 @@ def admin_prospect_conversion_medical_step(request, prospecto_id=None, cliente_i
         except json.JSONDecodeError:
             return json_response({"detail": "El campo 'payload' no es JSON valido."}, status=400)
         
-        # Guardamos el documento (PDF o imagen) si viene. The draft
-        # stores it in its own ``documento_pdf`` FileField for
-        # re-attachment during finalize; the new wizard sends the
-        # file under the ``documento_escaneado`` key (matching the
-        # renamed FichaClinica column), but we still accept the
-        # legacy ``documento_escaneado_pdf`` key from old browser
-        # tabs in flight.
-        pdf_file = request.FILES.get("documento_escaneado") or request.FILES.get("documento_escaneado_pdf")
-        if pdf_file:
-            draft.documento_pdf = pdf_file
+        # Guardamos los documentos (PDF o imagenes) si vienen. El borrador
+        # los guarda en filas propias para poder recuperarlos al retomar el
+        # wizard; la columna ``documento_pdf`` conserva el primero para
+        # compatibilidad con el codigo anterior.
+        uploaded_documents = _uploaded_documents(request)
+        error = _validate_document_files(uploaded_documents)
+        if error:
+            return error
+        if uploaded_documents:
+            draft.documentos.all().delete()
+            for index, uploaded in enumerate(uploaded_documents):
+                row = ProspectoConversionBorradorDocumento(borrador=draft, orden=index)
+                row.archivo = uploaded
+                row.save()
+            draft.documento_pdf = uploaded_documents[0]
             draft.save(update_fields=["documento_pdf"])
     else:
         payload = load_payload(request)
@@ -2092,7 +2188,7 @@ def admin_prospect_conversion_finalize(request, prospecto_id=None, cliente_id=No
     if error:
         return json_response({"detail": error}, status=400)
 
-    document_file, document_error = _get_document_file(request, draft=draft)
+    document_files, document_error = _get_document_files(request, draft=draft)
     if document_error:
         return document_error
 
@@ -2516,9 +2612,18 @@ def admin_prospect_conversion_finalize(request, prospecto_id=None, cliente_id=No
         motivo_consulta=medical_data.get("motivoConsulta", ""),
         observaciones=medical_data.get("observaciones", ""),
         firma_paciente_ci=medical_data.get("firmaPacienteCi") or user_data.get("ci", ""),
-        documento_escaneado=document_file,
+        # La columna legacy se queda con el primero de los documentos para
+        # que el codigo que todavia la lee siga funcionando; se retira en
+        # una migracion posterior.
+        documento_escaneado=document_files[0] if document_files else None,
         consentimiento_aceptado=bool(medical_data.get("consentimientoAceptado")),
     )
+
+    # Cada documento adjunto es una fila propia de la ficha.
+    for index, document in enumerate(document_files):
+        documento = FichaClinicaDocumento(ficha=ficha, orden=index)
+        documento.archivo = document
+        documento.save()
 
     for antecedente in medical_data.get("antecedentes", []):
         FichaAntecedenteMedico.objects.create(
