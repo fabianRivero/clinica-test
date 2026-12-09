@@ -1778,6 +1778,12 @@ def admin_prospect_conversion_medical_step(request, prospecto_id=None, cliente_i
         if error:
             return error
         if uploaded_documents:
+            # Los documentos que quedan se reemplazan por los nuevos: sus
+            # archivos no se reusan (el storage les pone otro nombre), asi
+            # que se borran del almacenamiento para no dejar basura.
+            for fila in list(draft.documentos.all()):
+                if fila.archivo:
+                    fila.archivo.delete(save=False)
             draft.documentos.all().delete()
             for index, uploaded in enumerate(uploaded_documents):
                 row = ProspectoConversionBorradorDocumento(borrador=draft, orden=index)

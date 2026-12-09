@@ -194,6 +194,20 @@ class MedicalStepMultipleDocumentsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.borrador.documentos.count(), 1)
 
+    def test_resaving_the_step_leaves_no_orphan_file(self):
+        """Los documentos que se reemplazan no quedan en el bucket."""
+        self._post([SimpleUploadedFile("primero.pdf", b"%PDF-1.4")])
+        nombre_viejo = self.borrador.documentos.first().archivo.name
+        almacenamiento = self.borrador.documentos.first().archivo.storage
+
+        self._post([SimpleUploadedFile("segundo.pdf", b"%PDF-1.4")])
+
+        self.assertEqual(self.borrador.documentos.count(), 1)
+        self.assertFalse(
+            almacenamiento.exists(nombre_viejo),
+            "the replaced document must not stay in the bucket",
+        )
+
 
 class DraftDocumentsIntoTheRecordTests(TestCase):
     """A document kept in the draft ends up in the record's own folder.
