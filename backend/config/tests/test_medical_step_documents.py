@@ -6,6 +6,8 @@ five of them.
 """
 
 import json
+from datetime import date
+from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -20,10 +22,15 @@ from catalogs.models import (
     TipoPiel,
     TipoServicio,
 )
+from clinical.models import FichaClinica
+from customers.models import Cliente
+from operations.models import Operacion
 from config.prospect_conversion_views import (
     MAX_DOCUMENT_BYTES,
     MAX_DOCUMENT_FILES,
+    _adjuntar_documentos_a_ficha,
     _get_document_files,
+    _limpiar_documentos_del_borrador,
     _validate_document_files,
 )
 from customers.models import Prospecto, ProspectoConversionBorrador
@@ -186,3 +193,85 @@ class MedicalStepMultipleDocumentsTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.borrador.documentos.count(), 1)
+
+
+class DraftDocumentsIntoTheRecordTests(TestCase):
+    """A document kept in the draft ends up in the record's own folder.
+
+    The wizard keeps the uploaded files in the draft so a tab closed
+    overnight can recover them. When the conversion closes, those files
+    belong to the medical record: filed under the record's prefix, not
+    under the conversion's.
+    """
+
+    def setUp(self):
+        rol = Rol.objects.create(rol="CLIENTE")
+        usuario = Usuario.objects.create_user(
+            username="cli.docs",
+            password="x",
+            primer_nombre="Cli",
+            rol=rol,
+        )
+        cliente = Cliente.objects.create(
+            usuario=usuario, fecha_nacimiento=date(1990, 1, 1)
+        )
+        tipo_proc = ProcEsteticosTipo.objects.create(tipo="Laser")
+        proc = ProcEstetico.objects.create(
+            tipo_p_estetico=tipo_proc, proceso="Depilacion"
+        )
+        servicio = ServicioConfig.objects.create(
+            tipo_servicio=TipoServicio.objects.create(tipo="Tratamiento estetico"),
+            proc_estetico=proc,
+            precio_base=Decimal("100.00"),
+        )
+        self.operacion = Operacion.objects.create(
+            paciente=cliente,
+            servicio_config=servicio,
+            precio_total=Decimal("100.00"),
+        )
+        self.borrador = ProspectoConversionBorrador.objects.create()
+        self.fila = self.borrador.documentos.create(
+            archivo=SimpleUploadedFile("consentimiento.pdf", b"%PDF-1.4")
+        )
+
+    def _ficha(self):
+        return FichaClinica.objects.create(operacion=self.operacion)
+
+    def test_the_document_is_copied_into_the_record_folder(self):
+        ficha = self._ficha()
+
+        _adjuntar_documentos_a_ficha(ficha, [self.fila.archivo])
+
+        documentos = list(ficha.documentos.all())
+        self.assertEqual(len(documentos), 1)
+        self.assertTrue(
+            documentos[0].archivo.name.startswith("fichas_clinicas/"),
+            f"the document must live in the record's folder, not in the "
+            f"draft's: {documentos[0].archivo.name}",
+        )
+        self.assertEqual(documentos[0].archivo.read(), b"%PDF-1.4")
+
+    def test_the_draft_documents_are_cleaned_up(self):
+        """The record owns the documents; the draft's copies are garbage."""
+        ficha = self._ficha()
+        _adjuntar_documentos_a_ficha(ficha, [self.fila.archivo])
+        nombre_viejo = self.fila.archivo.name
+        almacenamiento = self.fila.archivo.storage
+
+        _limpiar_documentos_del_borrador(self.borrador)
+
+        self.assertEqual(self.borrador.documentos.count(), 0)
+        self.assertFalse(
+            almacenamiento.exists(nombre_viejo),
+            "the draft's copy must not stay in the bucket",
+        )
+
+    def test_a_document_sent_with_the_request_lands_in_the_record_folder(self):
+        ficha = self._ficha()
+        subido = SimpleUploadedFile("analisis.jpg", b"\xff\xd8\xff")
+
+        _adjuntar_documentos_a_ficha(ficha, [subido])
+
+        documentos = list(ficha.documentos.all())
+        self.assertEqual(len(documentos), 1)
+        self.assertTrue(documentos[0].archivo.name.startswith("fichas_clinicas/"))

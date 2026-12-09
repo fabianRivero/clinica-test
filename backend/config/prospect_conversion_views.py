@@ -1,12 +1,14 @@
 import base64
 import json
 import logging
+import os
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models.fields.files import FieldFile
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from django.conf import settings
@@ -201,6 +203,38 @@ def _parse_date(value, field_name, errors, *, required=False):
     except ValueError:
         errors[field_name] = "La fecha no tiene un formato valido."
         return None
+
+
+def _adjuntar_documentos_a_ficha(ficha, documents):
+    """Attach every document to the record, in the record's own folder.
+
+    A document that comes from the request is uploaded straight into
+    ``fichas_clinicas/...``. One that comes from the draft (the wizard was
+    resumed on another day) is **copied** from the draft's folder: keeping
+    the draft's path would file a medical record under the conversion
+    prefix, whose access rules belong to the draft, not to the record.
+    """
+    for index, document in enumerate(documents):
+        fila = FichaClinicaDocumento(ficha=ficha, orden=index)
+        nombre = os.path.basename(document.name or "")
+        if isinstance(document, FieldFile):
+            with document.open("rb") as contenido:
+                fila.archivo.save(nombre, contenido, save=False)
+        else:
+            fila.archivo.save(nombre, document.file, save=False)
+        fila.save()
+
+
+def _limpiar_documentos_del_borrador(draft):
+    """Delete the draft's documents (rows and stored files).
+
+    The record owns the documents now; the draft's copies are garbage in
+    the bucket. The draft itself is deleted at the end of the conversion.
+    """
+    for fila in list(draft.documentos.all()):
+        if fila.archivo:
+            fila.archivo.delete(save=False)
+    draft.documentos.all().delete()
 
 
 def _parse_positive_int(value, field_name, errors, *, required=True, min_value=0):
@@ -2571,10 +2605,12 @@ def admin_prospect_conversion_finalize(request, prospecto_id=None, cliente_id=No
     )
 
     # Cada documento adjunto es una fila propia de la ficha.
-    for index, document in enumerate(document_files):
-        documento = FichaClinicaDocumento(ficha=ficha, orden=index)
-        documento.archivo = document
-        documento.save()
+    _adjuntar_documentos_a_ficha(ficha, document_files)
+
+    # Los documentos que quedaron en el borrador ya no sirven: la ficha ya
+    # tiene los suyos. Se borran del almacenamiento para no dejar archivos
+    # huerfanos en el bucket (el borrador desaparece al final del cierre).
+    _limpiar_documentos_del_borrador(draft)
 
     for antecedente in medical_data.get("antecedentes", []):
         FichaAntecedenteMedico.objects.create(
