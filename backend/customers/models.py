@@ -142,7 +142,9 @@ class ProspectoConversionBorrador(TimeStampedModel):
     datos_operacion = models.JSONField(default=dict, blank=True)
     datos_ficha = models.JSONField(default=dict, blank=True)
     datos_biometria = models.JSONField(default=dict, blank=True)
-    documento_pdf = models.FileField(upload_to="conversiones/borradores/", null=True, blank=True)
+    # The documents uploaded in the wizard live in
+    # ``ProspectoConversionBorradorDocumento`` (one row per file). The
+    # single ``documento_pdf`` field was removed in migration 0021.
 
     class Meta:
         db_table = "prospectos_conversion_borrador"

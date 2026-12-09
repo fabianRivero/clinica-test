@@ -54,6 +54,7 @@ from catalogs.models import (  # noqa: E402
     TipoServicio,
 )
 from customers.models import Cliente  # noqa: E402
+from clinical.models import FichaClinica, FichaClinicaDocumento  # noqa: E402
 from operations.models import CitaMedica, Operacion, OperacionFoto  # noqa: E402
 
 
@@ -571,3 +572,86 @@ class PurgeMediaTests(TestCase):
             OperacionFoto.objects.filter(pk=segunda.pk).exists(),
             "exactly one of the two must have been purged",
         )
+
+
+class PurgeMedicalRecordsTests(TestCase):
+    """The documents of a medical record are dated by the record.
+
+    A document uploaded today into a ten-year-old expediente still belongs
+    to that expediente: the retention window follows the record, not the
+    upload.
+    """
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="purge-fichas-test-"))
+        self.graph = _Graph.build()
+        self.storage_overrides = override_settings(
+            MEDIA_ROOT=self.tmp,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"}
+            },
+        )
+        self.storage_overrides.enable()
+        self.addCleanup(self.storage_overrides.disable)
+
+    def _ficha_con_documentos(self, *, dias_ficha=0, cantidad=1):
+        ficha = FichaClinica.objects.create(
+            operacion=self.graph["operacion"],
+            fecha_ficha=timezone.localdate() - timedelta(days=dias_ficha),
+        )
+        documentos = []
+        for indice in range(cantidad):
+            documento = FichaClinicaDocumento.objects.create(
+                ficha=ficha,
+                archivo=SimpleUploadedFile(
+                    f"documento{indice}.pdf", b"%PDF-1.4", content_type="application/pdf"
+                ),
+                orden=indice,
+            )
+            documentos.append(documento)
+        return ficha, documentos
+
+    def _purgar(self, *args, **kwargs):
+        return call_command(
+            "purge_media",
+            "--prefix=fichas_clinicas/",
+            "--allow-clinical",
+            "--sin-retencion-especial",
+            *args,
+            **kwargs,
+        )
+
+    def test_the_document_of_an_old_record_is_purged(self):
+        ficha, documentos = self._ficha_con_documentos(dias_ficha=400)
+
+        self._purgar("--older-than-days=180", "--execute")
+
+        self.assertFalse(FichaClinicaDocumento.objects.filter(pk=documentos[0].pk).exists())
+        self.assertFalse((self.tmp / documentos[0].archivo.name).exists())
+        # The record itself survives: only its file was purged.
+        self.assertTrue(FichaClinica.objects.filter(pk=ficha.pk).exists())
+
+    def test_the_document_of_a_recent_record_is_kept(self):
+        _ficha, documentos = self._ficha_con_documentos(dias_ficha=10)
+
+        self._purgar("--older-than-days=180", "--execute")
+
+        self.assertTrue(FichaClinicaDocumento.objects.filter(pk=documentos[0].pk).exists())
+
+    def test_a_retained_record_keeps_every_document(self):
+        """The hold list names the record, not the document."""
+        ficha, documentos = self._ficha_con_documentos(dias_ficha=400, cantidad=3)
+        lista = self.tmp / "retencion.txt"
+        lista.write_text(f"clinical.FichaClinica:{ficha.pk}\n", encoding="utf-8")
+
+        self._purgar(
+            "--older-than-days=180",
+            "--skip-ids=%s" % lista,
+            "--execute",
+        )
+
+        for documento in documentos:
+            self.assertTrue(
+                FichaClinicaDocumento.objects.filter(pk=documento.pk).exists(),
+                "a retained record keeps all of its documents",
+            )

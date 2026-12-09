@@ -40,7 +40,10 @@ Guards (this command deletes stored data, so it fails closed):
 * **path check** — an object whose key does not start with the target
   prefix is never deleted (legacy rows can point anywhere).
 * **skip list** — individual rows can be preserved by id; an
-  unrecognised label aborts the run instead of failing open.
+  unrecognised label aborts the run instead of failing open. The
+  clinical tier lists the retained **records**
+  (``clinical.FichaClinica:<id>``): every document of a retained record
+  stays.
 * **audit** — one ``AuditLog`` row per deleted object, written BEFORE
   the deletion (a purge that cannot be audited does not happen). If the
   deletion then fails, the row is annotated with the failure instead of
@@ -82,6 +85,12 @@ class _Target:
     tier: str
     delete_row: bool = False
     hold: str = ""
+    #: Model the operator lists in ``--skip-ids`` when it is not the model
+    #: that holds the file: the clinical tier retains whole expedientes
+    #: (``clinical.FichaClinica``), not single documents.
+    skip_model: str = ""
+    #: Relation used to reach the retained rows from the file rows.
+    skip_relation: str = ""
 
 
 #: Tier -> the flag that unlocks it. ``policy`` is unlocked by default.
@@ -103,10 +112,11 @@ _TARGETS = (
     ),
     _Target(
         "conversiones/borradores/",
-        "customers.ProspectoConversionBorrador",
-        "documento_pdf",
-        "created_at",
+        "customers.ProspectoConversionBorradorDocumento",
+        "archivo",
+        "uploaded_at",
         "policy",
+        delete_row=True,
     ),
     _Target(
         "comprobantes_pagos/",
@@ -133,10 +143,19 @@ _TARGETS = (
     ),
     _Target(
         "fichas_clinicas/",
-        "clinical.FichaClinica",
-        "documento_escaneado",
-        "fecha_ficha",
+        "clinical.FichaClinicaDocumento",
+        "archivo",
+        # La antiguedad la marca la ficha clinica (el expediente), no el
+        # archivo: un documento subido hoy a una ficha de hace diez anos
+        # sigue perteneciendo al expediente viejo.
+        "ficha__fecha_ficha",
         "clinical",
+        delete_row=True,
+        # La retencion especial se declara por expediente, no por
+        # documento: si la ficha esta en la lista, se conservan todos sus
+        # documentos.
+        skip_model="clinical.FichaClinica",
+        skip_relation="ficha",
     ),
     _Target(
         "citas/",
@@ -170,14 +189,35 @@ def _default_days() -> int:
         return 180
 
 
+def _tipo_campo_por_path(modelo, path: str) -> str:
+    """Return the internal type of the field the age path points at.
+
+    The age field may cross a relation (``ficha__fecha_ficha``): the
+    clinical tier dates a document by its record, not by the upload.
+    """
+    partes = path.split("__")
+    actual = modelo
+    for indice, parte in enumerate(partes):
+        campo = actual._meta.get_field(parte)
+        if indice == len(partes) - 1:
+            return campo.get_internal_type()
+        if not campo.is_relation:
+            return campo.get_internal_type()
+        actual = campo.related_model
+    return ""
+
+
 def _etiquetas_conocidas() -> dict[str, str]:
     """Map every known model label (lowercase) to its canonical label."""
     etiquetas: dict[str, str] = {}
     for target in _TARGETS:
-        modelo = apps.get_model(target.model)
-        canonica = f"{modelo._meta.app_label}.{modelo.__name__}"
-        for variante in (canonica, canonica.lower(), modelo._meta.object_name.lower()):
-            etiquetas[variante.lower()] = canonica
+        for nombre in (target.model, target.skip_model):
+            if not nombre:
+                continue
+            modelo = apps.get_model(nombre)
+            canonica = f"{modelo._meta.app_label}.{modelo.__name__}"
+            for variante in (canonica, canonica.lower(), modelo._meta.object_name.lower()):
+                etiquetas[variante.lower()] = canonica
     return etiquetas
 
 
@@ -322,8 +362,8 @@ class Command(BaseCommand):
     def _candidatos(self, target: _Target, corte, skip_ids: dict[str, set[int]]):
         """Return the rows whose file is older than *corte*."""
         modelo = self._modelo(target)
-        campo = modelo._meta.get_field(target.age_field)
-        limite = corte.date() if campo.get_internal_type() == "DateField" else corte
+        tipo = _tipo_campo_por_path(modelo, target.age_field)
+        limite = corte.date() if tipo == "DateField" else corte
 
         consulta = modelo.objects.filter(
             ~Q(**{target.field: ""}), ~Q(**{target.field: None})
@@ -339,6 +379,14 @@ class Command(BaseCommand):
         pids = skip_ids.get(etiqueta)
         if pids:
             consulta = consulta.exclude(pk__in=pids)
+        if target.skip_model and target.skip_relation:
+            # The retained rows are the parents (the medical record), so
+            # every document of a retained record stays.
+            retenidos = skip_ids.get(target.skip_model)
+            if retenidos:
+                consulta = consulta.exclude(
+                    **{f"{target.skip_relation}__in": list(retenidos)}
+                )
         return consulta.order_by(target.age_field, "pk")
 
     def _liberar_fila(self, target: _Target, fila):

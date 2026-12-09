@@ -45,9 +45,11 @@ class BorradorDocumentosTests(TestCase):
 
         self.assertEqual(ProspectoConversionBorradorDocumento.objects.count(), 0)
 
-    def test_the_legacy_single_document_still_exists(self):
-        """The legacy column is removed in a later migration, not here."""
-        self.borrador.documento_pdf = SimpleUploadedFile("ficha.pdf", b"%PDF-1.4")
-        self.borrador.save()
-
-        self.assertTrue(self.borrador.documento_pdf)
+    def test_the_legacy_single_document_column_is_gone(self):
+        """The single-document column was removed in migration 0021."""
+        self.assertFalse(
+            any(
+                field.name == "documento_pdf"
+                for field in ProspectoConversionBorrador._meta.get_fields()
+            )
+        )

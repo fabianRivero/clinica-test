@@ -101,10 +101,11 @@ class FichaClinicaDocumentoTests(TestCase):
 
         self.assertEqual(FichaClinicaDocumento.objects.count(), 0)
 
-    def test_the_legacy_single_document_still_exists(self):
-        """The legacy column is removed in a later migration, not here."""
-        ficha = self._ficha()
-        ficha.documento_escaneado = SimpleUploadedFile("ficha.pdf", b"%PDF-1.4")
-        ficha.save()
-
-        self.assertTrue(ficha.documento_escaneado)
+    def test_the_legacy_single_document_column_is_gone(self):
+        """The single-document column was removed in migration 0008."""
+        self.assertFalse(
+            any(
+                field.name == "documento_escaneado"
+                for field in FichaClinica._meta.get_fields()
+            )
+        )

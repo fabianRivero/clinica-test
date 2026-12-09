@@ -102,49 +102,9 @@ def _check_cross_city_procedures(request, prospecto=None, cliente=None):
 # clinics that have a flatbed scanner; the phone-camera path was added
 # so branches without a scanner can attach a JPG/PNG/WEBP image of
 # the printed ficha instead. Keep this list in sync with
-# ``clinical.models.FichaClinica.documento_escaneado`` validators and
+# ``clinical.models.FichaClinicaDocumento.archivo`` validators and
 # with the ``accept`` attribute on the wizard's file input.
 _ALLOWED_DOCUMENT_SUFFIXES = (".pdf", ".jpg", ".jpeg", ".png", ".webp")
-
-
-def _get_document_file(request, draft=None):
-    """Extract the uploaded ficha scan from the request.
-
-    Accepts the new FormData key (``documento_escaneado`` /
-    ``documentoFicha``) and the legacy keys
-    (``documento_escaneado_pdf`` / ``documentoFichaPdf``) so the
-    endpoint stays compatible with old browser tabs and any
-    in-flight uploads from a pre-rename build of the frontend.
-
-    The document is **optional**: a ficha can be closed without the scanned
-    document. When one is uploaded it is validated (extension and format);
-    when it is missing there is nothing to complain about.
-    """
-    document = (
-        request.FILES.get("documento_escaneado")
-        or request.FILES.get("documentoFicha")
-        or request.FILES.get("documento_escaneado_pdf")
-        or request.FILES.get("documentoFichaPdf")
-    )
-    if not document and draft and draft.documento_pdf:
-        document = draft.documento_pdf
-
-    if not document:
-        return None, None
-
-    filename = (document.name or "").lower()
-    if not filename.endswith(_ALLOWED_DOCUMENT_SUFFIXES):
-        return None, json_response(
-            {
-                "detail": (
-                    "El documento adjunto debe estar en formato PDF o imagen "
-                    "(jpg, jpeg, png, webp)."
-                )
-            },
-            status=400,
-        )
-
-    return document, None
 
 
 #: A medical record can carry several documents: the signed consent, the
@@ -223,8 +183,6 @@ def _get_document_files(request, draft=None):
         documents = [
             row.archivo for row in draft.documentos.all() if row.archivo
         ]
-        if not documents and draft.documento_pdf:
-            documents = [draft.documento_pdf]
     error = _validate_document_files(documents)
     if error:
         return None, error
@@ -1780,8 +1738,7 @@ def admin_prospect_conversion_medical_step(request, prospecto_id=None, cliente_i
         
         # Guardamos los documentos (PDF o imagenes) si vienen. El borrador
         # los guarda en filas propias para poder recuperarlos al retomar el
-        # wizard; la columna ``documento_pdf`` conserva el primero para
-        # compatibilidad con el codigo anterior.
+        # wizard.
         uploaded_documents = _uploaded_documents(request)
         error = _validate_document_files(uploaded_documents)
         if error:
@@ -1792,8 +1749,6 @@ def admin_prospect_conversion_medical_step(request, prospecto_id=None, cliente_i
                 row = ProspectoConversionBorradorDocumento(borrador=draft, orden=index)
                 row.archivo = uploaded
                 row.save()
-            draft.documento_pdf = uploaded_documents[0]
-            draft.save(update_fields=["documento_pdf"])
     else:
         payload = load_payload(request)
         if payload is None:
@@ -2612,10 +2567,6 @@ def admin_prospect_conversion_finalize(request, prospecto_id=None, cliente_id=No
         motivo_consulta=medical_data.get("motivoConsulta", ""),
         observaciones=medical_data.get("observaciones", ""),
         firma_paciente_ci=medical_data.get("firmaPacienteCi") or user_data.get("ci", ""),
-        # La columna legacy se queda con el primero de los documentos para
-        # que el codigo que todavia la lee siga funcionando; se retira en
-        # una migracion posterior.
-        documento_escaneado=document_files[0] if document_files else None,
         consentimiento_aceptado=bool(medical_data.get("consentimientoAceptado")),
     )
 

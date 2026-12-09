@@ -68,7 +68,7 @@ SIGNED_URL_HARD_MAX_TTL_SECONDS = 604800
 #: (``billing.ConfiguracionPagoQR.imagen_qr``), ``facturas_gastos/`` the
 #: per-branch supplier invoice (``billing.GastoSucursal.factura``) and
 #: ``conversiones/`` the prospect-conversion draft
-#: (``customers.ProspectoConversionBorrador.documento_pdf``).
+#: (``customers.ProspectoConversionBorradorDocumento.archivo``).
 ALLOWED_PATH_PREFIXES = (
     "fichas_clinicas/",
     "tickets_adjuntos/",
@@ -500,23 +500,27 @@ def _resolve_conversion_draft(
       has no branch until it is finalized.
     * ``iniciado_por_id`` — the admin that started the conversion.
     """
-    from customers.models import ProspectoConversionBorrador
+    from customers.models import ProspectoConversionBorradorDocumento
 
     draft = (
-        ProspectoConversionBorrador.objects.filter(documento_pdf=path)
-        .select_related("prospecto", "cliente__usuario")
+        ProspectoConversionBorradorDocumento.objects.filter(archivo=path)
+        .select_related(
+            "borrador__prospecto",
+            "borrador__cliente__usuario",
+        )
         .first()
     )
     if draft is None:
         return None, None
+    borrador = draft.borrador
     branch_id = None
-    if draft.prospecto_id and draft.prospecto is not None:
-        branch_id = draft.prospecto.sucursal_registro_id
-    if draft.cliente_id and draft.cliente is not None:
+    if borrador.prospecto_id and borrador.prospecto is not None:
+        branch_id = borrador.prospecto.sucursal_registro_id
+    if borrador.cliente_id and borrador.cliente is not None:
         # The reactivation draft follows the CLIENTE branch (the same
         # branch the conversion view scopes against).
-        branch_id = draft.cliente.usuario.sucursal_id
-    return branch_id, draft.iniciado_por_id
+        branch_id = borrador.cliente.usuario.sucursal_id
+    return branch_id, borrador.iniciado_por_id
 
 
 def _resolve_authorization_rule(
@@ -681,15 +685,15 @@ def _resolve_authorization_rule(
         # branch until it is finalized).
         if iniciado_por_id is not None and iniciado_por_id == user.id:
             return True, "draft_owner", (
-                "customers.ProspectoConversionBorrador.documento_pdf"
+                "customers.ProspectoConversionBorradorDocumento.archivo"
             )
         # admin_sucursal (own branch)
         if _admin_sucursal_of(user, branch_id):
             return True, "admin_sucursal", (
-                "customers.ProspectoConversionBorrador.documento_pdf"
+                "customers.ProspectoConversionBorradorDocumento.archivo"
             )
         return False, "", (
-            "customers.ProspectoConversionBorrador.documento_pdf"
+            "customers.ProspectoConversionBorradorDocumento.archivo"
         )
 
     # Should be unreachable because the sanitizer restricts the prefix,
@@ -721,7 +725,7 @@ def _resource_type_for(path: str) -> str:
     if prefix == "facturas_gastos/":
         return "billing.GastoSucursal.factura"
     if prefix == "conversiones/":
-        return "customers.ProspectoConversionBorrador.documento_pdf"
+        return "customers.ProspectoConversionBorradorDocumento.archivo"
     return ""
 
 

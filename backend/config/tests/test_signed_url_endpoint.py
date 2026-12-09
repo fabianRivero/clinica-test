@@ -1196,8 +1196,8 @@ class NewPrefixAuthorizationTests(_SignedUrlEndpointTests):
         self.draft = ProspectoConversionBorrador.objects.create(
             prospecto=self.prospecto,
             iniciado_por=self.admin_sucursal_a_user,
-            documento_pdf=self.CONVERSION_PATH,
         )
+        self.draft.documentos.create(archivo=self.CONVERSION_PATH)
 
     def _mint(self, path, user):
         client = self.client
@@ -1303,7 +1303,7 @@ class NewPrefixAuthorizationTests(_SignedUrlEndpointTests):
         self._assert_issued(
             response,
             self.CONVERSION_PATH,
-            "customers.ProspectoConversionBorrador.documento_pdf",
+            "customers.ProspectoConversionBorradorDocumento.archivo",
         )
 
     def test_conversiones_path_denies_other_branch_admin(self):
