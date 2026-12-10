@@ -272,3 +272,112 @@ class MaquinariaCatalogApiTests(TestCase):
         )
         self.assertEqual(response.status_code, 400, response.content)
         self.assertIn("cantidadTotal", response.json()["errors"])
+
+
+class MaquinariaCatalogFilterTests(TestCase):
+    """The catalog toolbar must work for maquinaria.
+
+    The page renders a "Buscar por titulo..." box and a "Filtrar por estado"
+    select; the frontend turns them into `?q=` and `?active=` on
+    `/api/admin/catalogos/maquinaria/`. Every other catalog honours both
+    params, maquinaria used to ignore them and always returned the full list.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.rol_admin_principal = Rol.objects.create(rol="ADMIN_PRINCIPAL")
+        cls.rol_admin_sucursal = Rol.objects.create(rol="ADMIN_SUCURSAL")
+
+        cls.sucursal_centro = Sucursal.objects.create(
+            nombre="Centro", ciudad="La Paz", direccion="Av. 1", activa=True
+        )
+        cls.sucursal_norte = Sucursal.objects.create(
+            nombre="Norte", ciudad="Cochabamba", direccion="Av. 2", activa=True
+        )
+
+        cls.admin_general = Usuario.objects.create_user(
+            username="admin.general.filtros",
+            password="password123",
+            primer_nombre="Admin",
+            apellido_paterno="General",
+            rol=cls.rol_admin_principal,
+            sucursal=cls.sucursal_centro,
+        )
+        cls.admin_centro = Usuario.objects.create_user(
+            username="admin.centro.filtros",
+            password="password123",
+            primer_nombre="Admin",
+            apellido_paterno="Centro",
+            rol=cls.rol_admin_sucursal,
+            sucursal=cls.sucursal_centro,
+        )
+
+        # Visible to everyone in scope (global rows).
+        cls.laser = Maquinaria.objects.create(
+            nombre="Laser diodo", cantidad_total=1, sucursal=None, activo=True
+        )
+        cls.camilla_inactiva = Maquinaria.objects.create(
+            nombre="Camilla vieja", cantidad_total=1, sucursal=None, activo=False
+        )
+        # Owned by the admin's own branch.
+        cls.equipo_activo = Maquinaria.objects.create(
+            nombre="Equipo de ultrasonido",
+            cantidad_total=1,
+            sucursal=cls.sucursal_centro,
+            activo=True,
+        )
+        # Another branch: must stay invisible even with a filter.
+        cls.equipo_ajeno = Maquinaria.objects.create(
+            nombre="Equipo del norte",
+            cantidad_total=1,
+            sucursal=cls.sucursal_norte,
+            activo=True,
+        )
+
+    def setUp(self):
+        self.url = "/api/admin/catalogos/maquinaria/"
+
+    def _titles(self, **params):
+        self.client.force_login(self.admin_general)
+        response = self.client.get(self.url, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return [item["title"] for item in response.json()["items"]]
+
+    def test_search_by_title_filters_the_items(self):
+        self.assertEqual(self._titles(q="laser"), ["Laser diodo"])
+
+    def test_search_by_title_is_case_insensitive(self):
+        self.assertEqual(self._titles(q="LASER"), ["Laser diodo"])
+
+    def test_search_by_title_matches_a_partial_title(self):
+        self.assertEqual(self._titles(q="camilla"), ["Camilla vieja"])
+
+    def test_search_that_matches_nothing_returns_no_items(self):
+        self.assertEqual(self._titles(q="zzz_no_existe"), [])
+
+    def test_active_filter_true_returns_only_active_items(self):
+        titles = self._titles(active="true")
+        self.assertIn("Laser diodo", titles)
+        self.assertNotIn("Camilla vieja", titles)
+
+    def test_active_filter_false_returns_only_inactive_items(self):
+        titles = self._titles(active="false")
+        self.assertEqual(titles, ["Camilla vieja"])
+
+    def test_active_filter_all_returns_every_visible_item(self):
+        titles = self._titles(active="all")
+        self.assertIn("Laser diodo", titles)
+        self.assertIn("Camilla vieja", titles)
+        self.assertIn("Equipo de ultrasonido", titles)
+
+    def test_search_and_active_filter_combine(self):
+        self.assertEqual(self._titles(q="camilla", active="false"), ["Camilla vieja"])
+        self.assertEqual(self._titles(q="camilla", active="true"), [])
+
+    def test_filters_do_not_break_branch_visibility(self):
+        """A filter must never widen what the role is allowed to see."""
+        self.client.force_login(self.admin_centro)
+        response = self.client.get(self.url, {"active": "true"})
+        titles = [item["title"] for item in response.json()["items"]]
+        self.assertIn("Equipo de ultrasonido", titles)
+        self.assertNotIn("Equipo del norte", titles)

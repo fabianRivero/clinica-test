@@ -2110,26 +2110,40 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
 
     if catalog_key == "maquinaria":
         user = request.user if request is not None else None
-        queryset = Maquinaria.objects.select_related("sucursal").order_by("nombre")
+        scoped = Maquinaria.objects.select_related("sucursal")
 
         # Role-scoped visibility per appointment-reservation-redesign spec,
         # with a stricter rule for admin_principal: even the global admin
         # only sees the maquinaría of their currently-active branch + global
         # rows. CrioRes (Sur) won't appear when the admin is in Principal.
         if getattr(user, "es_admin_sucursal", False) and getattr(user, "sucursal_id", None):
-            queryset = queryset.filter(
+            scoped = scoped.filter(
                 models.Q(sucursal__isnull=True)
                 | models.Q(sucursal_id=user.sucursal_id)
             )
         elif getattr(user, "es_admin_principal", False) and getattr(user, "sucursal_id", None):
-            queryset = queryset.filter(
+            scoped = scoped.filter(
                 models.Q(sucursal__isnull=True)
                 | models.Q(sucursal_id=user.sucursal_id)
             )
         elif getattr(user, "is_authenticated", False):
-            queryset = Maquinaria.objects.none()
+            scoped = Maquinaria.objects.none()
         else:
-            queryset = Maquinaria.objects.none()
+            scoped = Maquinaria.objects.none()
+
+        # The toolbar filters have to apply here too, like in every other
+        # catalog: the page ships a "Buscar por titulo..." box and a
+        # "Filtrar por estado" select, which the frontend turns into `?q=`
+        # and `?active=`. Without this the catalog always returned the full
+        # list and both controls did nothing.
+        queryset = scoped
+        if q:
+            queryset = queryset.filter(nombre__icontains=q)
+        if active == "true":
+            queryset = queryset.filter(activo=True)
+        elif active == "false":
+            queryset = queryset.filter(activo=False)
+        queryset = queryset.order_by("nombre")
 
         # The sucursal picker exposes branch NAMES instead of raw ids, and
         # only offers the branches this user can actually assign:
