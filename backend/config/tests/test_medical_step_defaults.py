@@ -61,7 +61,7 @@ class MedicalStepDefaultsTests(TestCase):
         )
 
         self.seccion = FichaSeccion.objects.create(
-            sector=self.sector, codigo="PUNTO_D", nombre="Evaluacion", orden=1
+            sector=self.sector, codigo="PUNTO_D", nombre="Evaluación", orden=1
         )
         # A select with a default option.
         self.campo_select = FichaCampo.objects.create(

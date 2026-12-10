@@ -266,7 +266,7 @@ export function AdminExpensesPage() {
                 {submitError ? <div className="form-error">{submitError}</div> : null}
                 <div className="form-actions">
                   {editingExpense ? (
-                    <button className="button button--ghost" type="button" onClick={resetForm}>Cancelar edicion</button>
+                    <button className="button button--ghost" type="button" onClick={resetForm}>Cancelar edición</button>
                   ) : null}
                   <button className="button" disabled={isSubmitting} type="submit">
                     {isSubmitting ? 'Guardando...' : editingExpense ? 'Guardar cambios' : 'Registrar gasto'}

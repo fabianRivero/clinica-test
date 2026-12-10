@@ -334,7 +334,7 @@ export function ConversionStepMedical({
         <div className="wizard-block__header">
           <div>
             <strong>Implantes e injertos</strong>
-            <p>Registra solo los que apliquen para la evaluacion actual.</p>
+            <p>Registra solo los que apliquen para la evaluación actual.</p>
           </div>
           <button className="button button--ghost button--compact" type="button" onClick={onAddImplante}>
             Agregar implante

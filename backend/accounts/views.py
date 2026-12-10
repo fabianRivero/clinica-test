@@ -375,7 +375,7 @@ def usuario_recovery_reset(request, user_id):
     return json_response(
         {
             "detail": (
-                "Contrasena temporal generada. La cuenta fue marcada para "
+                "Contraseña temporal generada. La cuenta fue marcada para "
                 "forzar cambio en el proximo inicio de sesion."
             ),
             "user": {

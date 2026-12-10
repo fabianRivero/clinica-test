@@ -5,7 +5,7 @@
     "  - Validala sin escribir:  python manage.py load_clinic_data --file <archivo>",
     "  - Aplicala:              python manage.py load_clinic_data --file <archivo> --execute",
     "",
-    "El archivo NO lleva contrasenas en el repo: las claves iniciales se",
+    "El archivo NO lleva contraseñas en el repo: las claves iniciales se",
     "generan en el servidor y quedan en /root/.credenciales-iniciales (600).",
     "Cada cuenta nueva nace con 'must_change_password', asi que la clave se",
     "cambia en el primer ingreso.",
@@ -384,7 +384,7 @@
       "secciones": [
         {
           "codigo": "PUNTO_D",
-          "nombre": "Evaluacion previa a la depilacion",
+          "nombre": "Evaluación previa a la depilacion",
           "orden": 1,
           "campos": [
             {
@@ -483,7 +483,7 @@
       "secciones": [
         {
           "codigo": "PUNTO_D",
-          "nombre": "Evaluacion previa al tratamiento de manchas",
+          "nombre": "Evaluación previa al tratamiento de manchas",
           "orden": 1,
           "campos": [
             {
@@ -582,7 +582,7 @@
       "secciones": [
         {
           "codigo": "PUNTO_E",
-          "nombre": "Evaluacion previa al borrado de tatuajes",
+          "nombre": "Evaluación previa al borrado de tatuajes",
           "orden": 1,
           "campos": [
             {

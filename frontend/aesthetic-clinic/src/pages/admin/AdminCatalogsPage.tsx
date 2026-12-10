@@ -401,7 +401,7 @@ function CatalogEditorForm({
 
   return (
     <SectionCard
-      eyebrow="Edicion"
+      eyebrow="Edición"
       title={editingItem ? `Editar: ${editingItem.title}` : createLabel}
       description="Guarda cambios sobre este catálogo sin salir de la pantalla."
     >
@@ -434,7 +434,7 @@ function CatalogEditorForm({
         <div className="form-actions field--full">
           {editingItem ? (
             <button className="button button--ghost" type="button" onClick={handleCancel}>
-              Cancelar edicion
+              Cancelar edición
             </button>
           ) : null}
           <button className="button" disabled={isSubmitting} type="submit">
@@ -511,7 +511,7 @@ function CatalogPage({
 
   const pageActions = [
     {
-      label: editingItem ? 'Cancelar edicion' : pageInfo.createLabel,
+      label: editingItem ? 'Cancelar edición' : pageInfo.createLabel,
       variant: (editingItem ? 'ghost' : 'primary') as 'ghost' | 'primary',
       onClick: () => {
         if (editingItem) {

@@ -48,18 +48,18 @@ test.describe('User Recovery — full reset + forced change flow', () => {
     await expect(row).toBeVisible();
 
     // Step 4: admin opens the reset modal and triggers the reset
-    await row.locator('button', { hasText: 'Resetear contrasena' }).click();
+    await row.locator('button', { hasText: 'Resetear contraseña' }).click();
     await expect(
-      page.locator('h2, strong').filter({ hasText: 'Resetear contrasena' }).first(),
+      page.locator('h2, strong').filter({ hasText: 'Resetear contraseña' }).first(),
     ).toBeVisible();
     const confirmButton = page.locator('button', {
-      hasText: 'Generar contrasena temporal',
+      hasText: 'Generar contraseña temporal',
     });
     await expect(confirmButton).toBeVisible();
     await confirmButton.click();
 
     // Step 5: the temporary password is rendered
-    const tempPasswordInput = page.locator('input[aria-label="Contrasena temporal"]');
+    const tempPasswordInput = page.locator('input[aria-label="Contraseña temporal"]');
     await expect(tempPasswordInput).toBeVisible();
     const temporaryPassword = await tempPasswordInput.inputValue();
     expect(temporaryPassword).toBeTruthy();
@@ -89,7 +89,7 @@ test.describe('User Recovery — full reset + forced change flow', () => {
     await expect(forceModal).toBeVisible();
     await expect(
       page.locator('h2#force-password-title'),
-    ).toHaveText('Cambia tu contrasena');
+    ).toHaveText('Cambia tu contraseña');
 
     // The username/email/telefono fields are deliberately hidden in the
     // forced-change modal — only password fields are visible.
@@ -101,7 +101,7 @@ test.describe('User Recovery — full reset + forced change flow', () => {
     const newPassword = 'freshpass123';
     await page.locator('input[name="password"]').fill(newPassword);
     await page.locator('input[name="confirmPassword"]').fill(newPassword);
-    await page.locator('button[type="submit"]', { hasText: 'Actualizar contrasena' }).click();
+    await page.locator('button[type="submit"]', { hasText: 'Actualizar contraseña' }).click();
 
     // Step 10: the modal unmounts and the cliente dashboard is
     // interactive.

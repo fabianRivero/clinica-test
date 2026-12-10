@@ -179,7 +179,7 @@ SPECIALISTS = (
         "branch_key": "B",
         "ci": "6789012",
         "telefono": "73344556",
-        "observaciones": "Especialista en manchas y evaluacion estetica.",
+        "observaciones": "Especialista en manchas y evaluación estetica.",
         "specialties": ("Tratamiento de manchas", "Medicina estética"),
     },
     {

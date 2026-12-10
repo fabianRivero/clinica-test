@@ -154,7 +154,7 @@ export function AdminBranchAdminsPage({ view }: { view: 'create' | 'manage' }) {
 
       {view === 'create' ? (
         <SectionCard
-          eyebrow="Edicion"
+          eyebrow="Edición"
           title="Crear admin de sucursal"
           description="Crea un admin de sucursal (inactivo por defecto)."
         >
@@ -223,7 +223,7 @@ export function AdminBranchAdminsPage({ view }: { view: 'create' | 'manage' }) {
 
       {view === 'manage' ? (
         <SectionCard
-          eyebrow="Edicion"
+          eyebrow="Edición"
           title="Admins de sucursal actuales"
           description="Seguimiento de admins creados y sucursal asignada. El estado se gestiona al asignar o retirar sucursal."
         >

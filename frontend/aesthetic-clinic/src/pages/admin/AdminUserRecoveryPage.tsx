@@ -32,7 +32,7 @@ import type {
  *
  * This file owns commit 6 of the feature branch: search input,
  * results table, and the "Ver username" modal. The "Resetear
- * contrasena" modal is wired up in commit 7. The page is reachable
+ * contraseña" modal is wired up in commit 7. The page is reachable
  * from a direct URL but not yet exposed in any sidebar/tab — that
  * link lands in commit 9.
  */
@@ -229,7 +229,7 @@ export function AdminUserRecoveryPage() {
       const response = await postAdminUserRecoveryReset(resetModal.user.id)
       setResetModal({ phase: 'result', user: resetModal.user, response })
       showNotification({
-        title: 'Contrasena temporal generada',
+        title: 'Contraseña temporal generada',
         message: 'La cuenta fue marcada para forzar cambio en el proximo login.',
         tone: 'success',
       })
@@ -240,7 +240,7 @@ export function AdminUserRecoveryPage() {
         error:
           requestError instanceof Error
             ? requestError.message
-            : 'No se pudo resetear la contrasena.',
+            : 'No se pudo resetear la contraseña.',
       })
     }
   }
@@ -249,7 +249,7 @@ export function AdminUserRecoveryPage() {
     try {
       await navigator.clipboard.writeText(password)
       showNotification({
-        title: 'Contrasena copiada',
+        title: 'Contraseña copiada',
         message: 'Pegala en un canal seguro antes de cerrar esta pantalla.',
         tone: 'success',
       })
@@ -270,7 +270,7 @@ export function AdminUserRecoveryPage() {
       <PageHeader
         eyebrow="Equipo"
         title="Recuperar acceso de usuario"
-        description="Busca un usuario por nombre, email, CI o telefono y, desde aca, podes ver su username o resetear su contrasena. Solo accesible para administradores."
+        description="Busca un usuario por nombre, email, CI o telefono y, desde aca, podes ver su username o resetear su contraseña. Solo accesible para administradores."
       />
 
       <SectionCard
@@ -391,7 +391,7 @@ export function AdminUserRecoveryPage() {
                           type="button"
                           onClick={() => handleOpenReset(user)}
                         >
-                          Resetear contrasena
+                          Resetear contraseña
                         </button>
                       </div>
                     </td>
@@ -462,7 +462,7 @@ export function AdminUserRecoveryPage() {
           className="qr-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Resetear contrasena"
+          aria-label="Resetear contraseña"
         >
           <div
             className="qr-modal__backdrop"
@@ -477,12 +477,12 @@ export function AdminUserRecoveryPage() {
               <div>
                 {resetModal.phase === 'confirm' ? (
                   <>
-                    <span>Resetear contrasena</span>
+                    <span>Resetear contraseña</span>
                     <strong>{resetModal.user.fullName}</strong>
                   </>
                 ) : (
                   <>
-                    <span>Contrasena temporal generada</span>
+                    <span>Contraseña temporal generada</span>
                     <strong>{resetModal.user.fullName}</strong>
                   </>
                 )}
@@ -503,7 +503,7 @@ export function AdminUserRecoveryPage() {
             {resetModal.phase === 'confirm' ? (
               <div style={{ marginTop: '1rem' }}>
                 <p>
-                  Vas a generar una contrasena temporal para este usuario. La
+                  Vas a generar una contraseña temporal para este usuario. La
                   cuenta sera marcada para forzar el cambio en el proximo
                   inicio de sesion y todas las sesiones abiertas se cerraran.
                 </p>
@@ -516,7 +516,7 @@ export function AdminUserRecoveryPage() {
                     marginTop: '0.75rem',
                   }}
                 >
-                  El usuario debera cambiar la contrasena apenas entre.
+                  El usuario debera cambiar la contraseña apenas entre.
                   Anotala antes de cerrar esta pantalla — no la veras de
                   nuevo.
                 </p>
@@ -548,7 +548,7 @@ export function AdminUserRecoveryPage() {
                   >
                     {resetModal.isSubmitting
                       ? 'Generando...'
-                      : 'Generar contrasena temporal'}
+                      : 'Generar contraseña temporal'}
                   </button>
                 </div>
               </div>
@@ -562,17 +562,17 @@ export function AdminUserRecoveryPage() {
                     borderRadius: '0.375rem',
                   }}
                 >
-                  Esta contrasena se muestra una sola vez. Se invalidaron
+                  Esta contraseña se muestra una sola vez. Se invalidaron
                   todas las sesiones activas del usuario.
                 </div>
                 <label className="field" style={{ marginTop: '1rem' }}>
-                  <span>Contrasena temporal</span>
+                  <span>Contraseña temporal</span>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
                     <input
                       className="input"
                       readOnly
                       value={resetModal.response.temporaryPassword}
-                      aria-label="Contrasena temporal"
+                      aria-label="Contraseña temporal"
                       onFocus={(event) =>
                         event.currentTarget.select()
                       }

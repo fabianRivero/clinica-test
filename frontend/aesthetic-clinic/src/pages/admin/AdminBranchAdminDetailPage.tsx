@@ -41,10 +41,10 @@ export function AdminBranchAdminDetailPage() {
   }
 
   return <section className='page-stack'>
-    <PageHeader eyebrow='Equipo clinico' title='Detalle admin sucursal' description='Información completa y edicion permitida.' />
+    <PageHeader eyebrow='Equipo clinico' title='Detalle admin sucursal' description='Información completa y edición permitida.' />
     <AdminStaffTabs />
     {error ? <p className='error-text'>{error}</p> : null}
-    <SectionCard eyebrow='Edicion' title={fullName || 'Admin de sucursal'} description='Solo se puede editar usuario, email, contraseña (opcional) y telefono.'>
+    <SectionCard eyebrow='Edición' title={fullName || 'Admin de sucursal'} description='Solo se puede editar usuario, email, contraseña (opcional) y telefono.'>
       <form className='form-grid' onSubmit={onSave}>
         <label className='field'><span>ID</span><input className='input' value={userId || ''} readOnly /></label>
         <label className='field'><span>Nombre completo</span><input className='input' value={fullName} readOnly /></label>

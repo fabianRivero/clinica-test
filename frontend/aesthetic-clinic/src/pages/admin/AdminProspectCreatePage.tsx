@@ -251,7 +251,7 @@ export function AdminProspectCreatePage() {
               className="input textarea"
               name="observaciones"
               onChange={handleChange}
-              placeholder="Ej. Consulta por depilacion definitiva en piernas y axilas."
+              placeholder="Ej. Consulta por depilación definitiva en piernas y axilas."
               rows={5}
               value={form.observaciones}
             />

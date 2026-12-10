@@ -228,7 +228,7 @@ function StaffEditorForm({
 
   return (
     <SectionCard
-      eyebrow="Edicion"
+      eyebrow="Edición"
       title={editingStaffMember ? `Editar: ${editingStaffMember.specialist}` : 'Crear especialista'}
       description="Completa los datos de acceso, contacto y especialidades del trabajador."
     >
@@ -246,7 +246,7 @@ function StaffEditorForm({
         </label>
 
         <label className="field" htmlFor="staff-password">
-          <span>{editingStaffMember ? 'Nueva contrasena (opcional)' : 'Contrasena inicial'} <span className="_text-danger">*</span></span>
+          <span>{editingStaffMember ? 'Nueva contraseña (opcional)' : 'Contraseña inicial'} <span className="_text-danger">*</span></span>
           <input
             id="staff-password"
             className="input"
@@ -385,7 +385,7 @@ function StaffEditorForm({
         <div className="form-actions field--full">
           {editingStaffMember ? (
             <button className="button button--ghost" type="button" onClick={handleCancel}>
-              Cancelar edicion
+              Cancelar edición
             </button>
           ) : null}
           <button className="button" disabled={isSubmitting} type="submit">

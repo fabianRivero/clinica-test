@@ -114,7 +114,7 @@ export function AdminExpenseCreatePage() {
 
       {data ? (
         <SectionCard
-          eyebrow={editingExpense ? 'Edicion' : 'Nuevo registro'}
+          eyebrow={editingExpense ? 'Edición' : 'Nuevo registro'}
           title={editingExpense ? editingExpense.concept : 'Registrar gasto'}
           description="El gasto se guardará en la sucursal activa del selector global."
         >
@@ -172,7 +172,7 @@ export function AdminExpenseCreatePage() {
             {submitError ? <div className="form-error">{submitError}</div> : null}
             <div className="form-actions">
               {editingExpense ? (
-                <button className="button button--ghost" type="button" onClick={resetForm}>Cancelar edicion</button>
+                <button className="button button--ghost" type="button" onClick={resetForm}>Cancelar edición</button>
               ) : null}
               <button className="button" disabled={isSubmitting} type="submit">
                 {isSubmitting ? 'Guardando...' : editingExpense ? 'Guardar cambios' : 'Registrar gasto'}

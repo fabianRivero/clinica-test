@@ -56,11 +56,11 @@ export function ForcePasswordChange() {
     if (isSaving || loggingOut) return
 
     if (password.length < 8) {
-      setError('La contrasena debe tener al menos 8 caracteres.')
+      setError('La contraseña debe tener al menos 8 caracteres.')
       return
     }
     if (password !== confirmPassword) {
-      setError('La contrasena y su confirmacion no coinciden.')
+      setError('La contraseña y su confirmacion no coinciden.')
       return
     }
 
@@ -69,7 +69,7 @@ export function ForcePasswordChange() {
     try {
       await updateProfile({ password })
       showNotification({
-        title: 'Contrasena actualizada',
+        title: 'Contraseña actualizada',
         message: 'Tu cuenta esta lista para usar.',
         tone: 'success',
       })
@@ -80,7 +80,7 @@ export function ForcePasswordChange() {
       setError(
         requestError instanceof Error
           ? requestError.message
-          : 'No se pudo actualizar la contrasena.',
+          : 'No se pudo actualizar la contraseña.',
       )
     } finally {
       setIsSaving(false)
@@ -122,12 +122,12 @@ export function ForcePasswordChange() {
         onClick={(event) => event.stopPropagation()}
       >
         <header className="booking-modal-header">
-          <h2 id="force-password-title">Cambia tu contrasena</h2>
+          <h2 id="force-password-title">Cambia tu contraseña</h2>
         </header>
         <div className="booking-modal-body">
           <p>
-            Un administrador restablecio tu contrasena. Para seguir
-            trabajando, define una nueva contrasena. Tendra al menos 8
+            Un administrador restablecio tu contraseña. Para seguir
+            trabajando, define una nueva contraseña. Tendra al menos 8
             caracteres.
           </p>
           <form
@@ -136,7 +136,7 @@ export function ForcePasswordChange() {
             onKeyDown={blockEscape}
           >
             <label className="field field--full">
-              <span>Nueva contrasena</span>
+              <span>Nueva contraseña</span>
               <input
                 className="input"
                 type="password"
@@ -151,7 +151,7 @@ export function ForcePasswordChange() {
               />
             </label>
             <label className="field field--full">
-              <span>Confirmar nueva contrasena</span>
+              <span>Confirmar nueva contraseña</span>
               <input
                 className="input"
                 type="password"
@@ -181,7 +181,7 @@ export function ForcePasswordChange() {
                 type="submit"
                 disabled={isSaving || loggingOut || !password || !confirmPassword}
               >
-                {isSaving ? 'Guardando...' : 'Actualizar contrasena'}
+                {isSaving ? 'Guardando...' : 'Actualizar contraseña'}
               </button>
             </div>
           </form>
