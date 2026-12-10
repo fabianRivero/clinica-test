@@ -12,10 +12,15 @@
     "",
     "La ficha medica de cada tratamiento se resuelve por SECTOR (tiene",
     "prioridad sobre el tratamiento): DEP -> ficha de depilacion (13 campos),",
-    "MAN -> ficha de manchas (13), TAT -> ficha de tatuajes (9)."
+    "MAN -> ficha de manchas (13), TAT -> ficha de tatuajes (9).",
+    "",
+    "'consultas' declara servicios SIN procedimiento (solo 'tipo_servicio',",
+    "'precio_base' y 'activo'). Son los que usa el agendado de citas de",
+    "prospectos: un prospecto todavia no tiene procedimiento que agendar."
   ],
-  "eliminar_servicios": [
-    "Cita de consulta"
+  "eliminar_servicios": [],
+  "consultas": [
+    { "tipo_servicio": "Cita de consulta", "precio_base": "40.00", "activo": true }
   ],
   "sucursales": [
     {

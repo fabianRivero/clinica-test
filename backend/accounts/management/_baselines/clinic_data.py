@@ -44,6 +44,8 @@ Data file shape (every top-level key is optional)::
                                          "precio_base": "850.00"}]}],
       "grupos_opciones": [{"codigo": "SI_NO", "nombre": "Si/No",
                            "opciones": [{"codigo": "SI", "nombre": "Si"}]}],
+      "consultas": [{"tipo_servicio": "Cita de consulta",
+                     "precio_base": "120.00", "activo": True}],
       "fichas": [{"proceso": "Depilacion definitiva",
                   "secciones": [{"codigo": "PUNTO_D", "nombre": "...",
                                  "campos": [{"codigo": "TIPO_DEPILACION",
@@ -342,6 +344,30 @@ def build_plan(payload):
         )
     plan["tipos_procedimiento"] = proc_types
     plan["tratamientos"] = treatments
+
+    # -- consultation services ----------------------------------------
+    # A service with NO procedure attached. It is what the prospect
+    # booking flow looks up (``_medical_appointment_service_config``): a
+    # prospect has no medical procedure yet, so a consultation is the only
+    # thing that can be booked for them. Without one of these the
+    # "Agendar cita" button of a prospect answers 400.
+    consultas = []
+    for raw in payload.get("consultas") or []:
+        if not isinstance(raw, dict):
+            raise ClinicDataError("Cada 'consulta' debe ser un objeto.")
+        tipo = _text(raw, "tipo_servicio")
+        if not tipo:
+            raise ClinicDataError("Falta 'tipo_servicio' en una 'consulta'.")
+        if tipo in [c["tipo_servicio"] for c in consultas]:
+            raise ClinicDataError(f"La consulta '{tipo}' esta declarada dos veces.")
+        consultas.append(
+            {
+                "tipo_servicio": tipo,
+                "precio_base": _decimal(raw, "precio_base", f"consulta '{tipo}'"),
+                "activo": bool(raw.get("activo", True)),
+            }
+        )
+    plan["consultas"] = consultas
 
     # -- option groups ---------------------------------------------
     # Group codes are matched case-insensitively: the project uses uppercase
@@ -729,6 +755,14 @@ def report_plan(plan):
                 f"    - {item['nombre']} ({item['marca']}) | x{item['cantidad_total']} | {scope}"
             )
 
+    if plan["consultas"]:
+        lines.append("  Consultas (servicios sin procedimiento):")
+        for item in plan["consultas"]:
+            lines.append(
+                f"    - {item['tipo_servicio']} {item['precio_base']}"
+                f"{'' if item['activo'] else ' (inactivo)'}"
+            )
+
     if plan["eliminar_servicios"]:
         lines.append("  Servicios a eliminar:")
         for nombre in plan["eliminar_servicios"]:
@@ -760,6 +794,44 @@ def report_plan(plan):
 # ------------------------------------------------------------------
 # Apply
 # ------------------------------------------------------------------
+
+
+def sync_consultas(consultas):
+    """Create or update the consultation services.
+
+    A consultation is a service with NO procedure and NO sector attached:
+    the prospect booking flow looks for one
+    (``_medical_appointment_service_config``) because a prospect has no
+    medical procedure to book yet. Kept as a separate function so it can be
+    applied on its own, without replaying the whole clinic file.
+    """
+    for item in consultas:
+        tipo_servicio, _ = TipoServicio.objects.get_or_create(
+            tipo=item["tipo_servicio"]
+        )
+        # A demo database can hold several procedure-less rows of the same
+        # type (one per seeded price). The first one wins and is reconciled;
+        # the rest are stale duplicates and stay inactive.
+        servicio = (
+            ServicioConfig.objects.filter(
+                tipo_servicio=tipo_servicio,
+                proc_estetico__isnull=True,
+            )
+            .order_by("pk")
+            .first()
+        )
+        if servicio is None:
+            ServicioConfig.objects.create(
+                tipo_servicio=tipo_servicio,
+                proc_estetico=None,
+                precio_base=item["precio_base"],
+                activo=item["activo"],
+            )
+        else:
+            servicio.precio_base = item["precio_base"]
+            servicio.activo = item["activo"]
+            servicio.sector = None
+            servicio.save()
 
 
 def apply_plan(plan):
@@ -895,6 +967,9 @@ def apply_plan(plan):
                 existing.precio_base = service["precio_base"]
                 existing.activo = service["activo"]
                 existing.save()
+
+    # -- consultation services ----------------------------------------
+    sync_consultas(plan["consultas"])
 
     # -- option groups ---------------------------------------------
     groups = {}

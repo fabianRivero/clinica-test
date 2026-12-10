@@ -611,7 +611,7 @@ class LoadClinicDataTests(TestCase):
     def test_eliminar_servicios_removes_the_service_and_its_rows(self):
         """A service the file does not declare is removed with its menu rows."""
         tipo = TipoServicio.objects.create(tipo="Cita de consulta")
-        ServicioConfig.objects.create(tipo_servicio=tipo, precio_base=Decimal("120.00"))
+        ServicioConfig.objects.create(tipo_servicio=tipo, precio_base=Decimal("40.00"))
 
         payload = _payload()
         payload["eliminar_servicios"] = ["Cita de consulta"]
@@ -623,6 +623,96 @@ class LoadClinicDataTests(TestCase):
         )
         # The service the file does declare survives.
         self.assertTrue(TipoServicio.objects.filter(tipo="Tratamiento estetico").exists())
+
+
+class ClinicDataConsultasTests(TestCase):
+    """``consultas`` declares the procedure-less services.
+
+    The prospect booking flow looks up a service with NO procedure
+    (``_medical_appointment_service_config``): a prospect has no medical
+    procedure to book yet. Without one of these the "Agendar cita" button
+    answers 400.
+    """
+
+    def test_consultas_creates_a_service_without_procedure(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {
+                "tipo_servicio": "Cita de consulta",
+                "precio_base": "40.00",
+                "activo": True,
+            }
+        ]
+        _run(payload)
+
+        servicio = ServicioConfig.objects.get(
+            tipo_servicio__tipo="Cita de consulta",
+            proc_estetico__isnull=True,
+        )
+        self.assertEqual(servicio.precio_base, Decimal("40.00"))
+        self.assertTrue(servicio.activo)
+        self.assertIsNone(servicio.sector_id)
+
+    def test_the_consultation_is_what_the_prospect_booking_finds(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {
+                "tipo_servicio": "Cita de consulta",
+                "precio_base": "40.00",
+                "activo": True,
+            }
+        ]
+        _run(payload)
+
+        from config.api_views import _medical_appointment_service_config
+
+        service_config = _medical_appointment_service_config()
+        self.assertIsNotNone(service_config)
+        self.assertEqual(service_config.tipo_servicio.tipo, "Cita de consulta")
+        self.assertIsNone(service_config.proc_estetico_id)
+
+    def test_loading_twice_does_not_duplicate_the_consultation(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {
+                "tipo_servicio": "Cita de consulta",
+                "precio_base": "40.00",
+                "activo": True,
+            }
+        ]
+        _run(payload)
+        _run(payload)
+
+        self.assertEqual(
+            ServicioConfig.objects.filter(
+                tipo_servicio__tipo="Cita de consulta", proc_estetico__isnull=True
+            ).count(),
+            1,
+        )
+
+    def test_a_consultation_without_precio_is_rejected(self):
+        payload = _payload()
+        payload["consultas"] = [{"tipo_servicio": "Cita de consulta"}]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_a_consultation_without_tipo_de_servicio_is_rejected(self):
+        payload = _payload()
+        payload["consultas"] = [{"precio_base": "40.00"}]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_the_same_consultation_cannot_be_declared_twice(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {"tipo_servicio": "Cita de consulta", "precio_base": "40.00"},
+            {"tipo_servicio": "Cita de consulta", "precio_base": "130.00"},
+        ]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
 
     def test_renombrar_tratamientos_keeps_its_ficha_and_price(self):
         """Renaming in place: the file declares the NEW name."""
