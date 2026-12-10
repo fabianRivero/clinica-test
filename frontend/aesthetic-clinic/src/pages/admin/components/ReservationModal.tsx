@@ -669,7 +669,7 @@ export function ReservationModal({
             </label>
 
             <label className="field field--full">
-              <span>Descripcion general</span>
+              <span>Descripción general</span>
               <textarea
                 className="input textarea"
                 rows={2}

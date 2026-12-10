@@ -175,8 +175,8 @@ export function MyAppointmentsPage() {
                           <div className="_panel-card _mt-md">
                             <div className="form-grid">
                               <div>
-                                <strong>Descripcion general</strong>
-                                <p>{cita.descripcionGeneral || 'Sin descripcion.'}</p>
+                                <strong>Descripción general</strong>
+                                <p>{cita.descripcionGeneral || 'Sin descripción.'}</p>
                               </div>
                               <div>
                                 <strong>Notas previas</strong>

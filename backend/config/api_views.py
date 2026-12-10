@@ -1589,7 +1589,7 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
                 "Tipo de procedimiento estetico",
                 item.activo,
                 [
-                    {"label": "Descripcion", "value": item.descripcion or "Sin descripcion"},
+                    {"label": "Descripción", "value": item.descripcion or "Sin descripción"},
                     {
                         "label": "Procedimientos vinculados",
                         "value": str(item.procedimientos.count()),
@@ -1621,7 +1621,7 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
             ),
             "fields": [
                 _catalog_field("name", "Tipo de procedimiento", "text", required=True, placeholder="Ej. Laser"),
-                _catalog_field("description", "Descripcion", "textarea", placeholder="Notas internas"),
+                _catalog_field("description", "Descripción", "textarea", placeholder="Notas internas"),
             ],
             "items": items,
         }
@@ -2211,7 +2211,7 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
                 ),
                 _catalog_field(
                     "descripcion",
-                    "Descripcion",
+                    "Descripción",
                     "textarea",
                     required=False,
                 ),
