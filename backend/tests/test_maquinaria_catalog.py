@@ -23,7 +23,8 @@ class MaquinariaCatalogApiTests(TestCase):
         self.rol_admin_sucursal = Rol.objects.create(rol="ADMIN_SUCURSAL")
 
         self.sucursal_centro = Sucursal.objects.create(
-            nombre="Centro", ciudad="La Paz", direccion="Av. 1", activa=True
+            nombre="Centro", ciudad="La Paz", direccion="Av. 1", activa=True,
+            es_principal=True,
         )
         self.sucursal_norte = Sucursal.objects.create(
             nombre="Norte", ciudad="Cochabamba", direccion="Av. 2", activa=True
@@ -289,7 +290,11 @@ class MaquinariaCatalogFilterTests(TestCase):
         cls.rol_admin_sucursal = Rol.objects.create(rol="ADMIN_SUCURSAL")
 
         cls.sucursal_centro = Sucursal.objects.create(
-            nombre="Centro", ciudad="La Paz", direccion="Av. 1", activa=True
+            nombre="Centro",
+            ciudad="La Paz",
+            direccion="Av. 1",
+            activa=True,
+            es_principal=True,
         )
         cls.sucursal_norte = Sucursal.objects.create(
             nombre="Norte", ciudad="Cochabamba", direccion="Av. 2", activa=True
@@ -401,7 +406,11 @@ class MaquinariaBranchScopeTests(TestCase):
         cls.rol_admin_sucursal = Rol.objects.create(rol="ADMIN_SUCURSAL")
 
         cls.sucursal_centro = Sucursal.objects.create(
-            nombre="Centro", ciudad="La Paz", direccion="Av. 1", activa=True
+            nombre="Centro",
+            ciudad="La Paz",
+            direccion="Av. 1",
+            activa=True,
+            es_principal=True,
         )
         cls.sucursal_norte = Sucursal.objects.create(
             nombre="Norte", ciudad="Cochabamba", direccion="Av. 2", activa=True
@@ -511,4 +520,128 @@ class MaquinariaBranchScopeTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.centro_maq.refresh_from_db()
         self.assertFalse(self.centro_maq.activo)
+
+
+class MaquinariaActiveBranchTests(TestCase):
+    """The machinery list must follow the branch selector.
+
+    The admin general switches branches with the header selector; the
+    machinery catalog has to show the machinery of the branch they are
+    inspecting, not the one assigned to their account.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.rol_admin_principal = Rol.objects.create(rol="ADMIN_PRINCIPAL")
+        cls.rol_admin_sucursal = Rol.objects.create(rol="ADMIN_SUCURSAL")
+
+        cls.sucursal_centro = Sucursal.objects.create(
+            nombre="Centro",
+            ciudad="La Paz",
+            direccion="Av. 1",
+            activa=True,
+            es_principal=True,
+        )
+        cls.sucursal_norte = Sucursal.objects.create(
+            nombre="Norte", ciudad="Cochabamba", direccion="Av. 2", activa=True
+        )
+
+        # The admin general is assigned to Centro, but can inspect any branch.
+        cls.admin_general = Usuario.objects.create_user(
+            username="admin.general.bucle",
+            password="password123",
+            primer_nombre="Admin",
+            apellido_paterno="General",
+            rol=cls.rol_admin_principal,
+            sucursal=cls.sucursal_centro,
+        )
+        cls.admin_centro = Usuario.objects.create_user(
+            username="admin.centro.bucle",
+            password="password123",
+            primer_nombre="Admin",
+            apellido_paterno="Centro",
+            rol=cls.rol_admin_sucursal,
+            sucursal=cls.sucursal_centro,
+        )
+
+        cls.global_maq = Maquinaria.objects.create(
+            nombre="Bano de parafina", cantidad_total=1, sucursal=None
+        )
+        cls.centro_maq = Maquinaria.objects.create(
+            nombre="Camilla electrica", cantidad_total=1, sucursal=cls.sucursal_centro
+        )
+        cls.norte_maq = Maquinaria.objects.create(
+            nombre="Criolipolisis", cantidad_total=1, sucursal=cls.sucursal_norte
+        )
+
+    def setUp(self):
+        self.url = "/api/admin/catalogos/maquinaria/"
+
+    def _titles(self, user, *, header_branch=None, session_branch=None, **params):
+        self.client.force_login(user)
+        if session_branch is not None:
+            session = self.client.session
+            session["selected_branch_id"] = session_branch.pk
+            session.save()
+        extra = {}
+        if header_branch is not None:
+            extra["HTTP_X_SELECTED_BRANCH_ID"] = str(header_branch.pk)
+        response = self.client.get(self.url, params, **extra)
+        self.assertEqual(response.status_code, 200, response.content)
+        return [item["title"] for item in response.json()["items"]]
+
+    def test_admin_principal_follows_the_branch_from_the_header(self):
+        titles = self._titles(
+            self.admin_general, header_branch=self.sucursal_norte
+        )
+        self.assertIn("Criolipolisis", titles)
+        self.assertNotIn("Camilla electrica", titles)
+
+    def test_admin_principal_follows_the_branch_from_the_session(self):
+        titles = self._titles(
+            self.admin_general, session_branch=self.sucursal_norte
+        )
+        self.assertIn("Criolipolisis", titles)
+        self.assertNotIn("Camilla electrica", titles)
+
+    def test_admin_principal_default_is_its_own_branch(self):
+        titles = self._titles(self.admin_general)
+        self.assertIn("Camilla electrica", titles)
+        self.assertNotIn("Criolipolisis", titles)
+
+    def test_management_scope_follows_the_selected_branch(self):
+        titles = self._titles(
+            self.admin_general,
+            header_branch=self.sucursal_norte,
+            scope="administrables",
+        )
+        self.assertIn("Criolipolisis", titles)
+        self.assertNotIn("Camilla electrica", titles)
+
+    def test_branch_admin_ignores_the_selected_branch(self):
+        """A branch admin is locked to their own branch, whatever they ask for."""
+        titles = self._titles(
+            self.admin_centro, header_branch=self.sucursal_norte
+        )
+        self.assertIn("Camilla electrica", titles)
+        self.assertNotIn("Criolipolisis", titles)
+
+    def test_picker_still_offers_every_branch_to_the_admin_principal(self):
+        """The picker is not narrowed by the active branch.
+
+        The principal can still assign a row to another branch; that row
+        shows up in the list when that branch is the one being inspected.
+        """
+        self.client.force_login(self.admin_general)
+        response = self.client.get(
+            self.url,
+            {"scope": "administrables"},
+            HTTP_X_SELECTED_BRANCH_ID=str(self.sucursal_norte.pk),
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        field = {f["name"]: f for f in response.json()["fields"]}["sucursalId"]
+        labels = [option["label"] for option in field["options"]]
+        self.assertIn("Centro", labels)
+        self.assertIn("Norte", labels)
+
 

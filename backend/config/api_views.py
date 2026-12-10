@@ -2110,21 +2110,33 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
 
     if catalog_key == "maquinaria":
         user = request.user if request is not None else None
+        # The branch this catalog is scoped to: the one the admin general has
+        # selected in the header switcher, or the assigned one for a branch
+        # admin. ``get_user_branch`` resolves it from the
+        # ``X-Selected-Branch-Id`` header, the ``branchId`` param or the
+        # session, and it always returns the assigned branch for a branch
+        # admin, so that role can never reach another branch.
+        active_branch = get_user_branch(request) if request is not None else None
+        if active_branch is None:
+            # No active branch (for example the main branch is deactivated):
+            # fall back to the one assigned to the account.
+            active_branch = getattr(user, "sucursal", None) if user is not None else None
+        branch_id = active_branch.pk if active_branch is not None else None
         scoped = Maquinaria.objects.select_related("sucursal")
 
-        # Role-scoped visibility per appointment-reservation-redesign spec,
-        # with a stricter rule for admin_principal: even the global admin
-        # only sees the maquinaría of their currently-active branch + global
-        # rows. CrioRes (Sur) won't appear when the admin is in Principal.
-        if getattr(user, "es_admin_sucursal", False) and getattr(user, "sucursal_id", None):
+        # Role-scoped visibility per appointment-reservation-redesign spec.
+        # The admin general sees the branch he is inspecting (plus the global
+        # rows, which are shared resources); a branch admin sees his own
+        # branch (plus the global rows).
+        if getattr(user, "es_admin_sucursal", False) and branch_id:
             scoped = scoped.filter(
                 models.Q(sucursal__isnull=True)
-                | models.Q(sucursal_id=user.sucursal_id)
+                | models.Q(sucursal_id=branch_id)
             )
-        elif getattr(user, "es_admin_principal", False) and getattr(user, "sucursal_id", None):
+        elif getattr(user, "es_admin_principal", False) and branch_id:
             scoped = scoped.filter(
                 models.Q(sucursal__isnull=True)
-                | models.Q(sucursal_id=user.sucursal_id)
+                | models.Q(sucursal_id=branch_id)
             )
         elif getattr(user, "is_authenticated", False):
             scoped = Maquinaria.objects.none()
@@ -2135,14 +2147,15 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
         # rows this user can actually manage here. A branch admin administers
         # their own branch only — the global rows belong to the admin
         # principal, which is also the only role allowed to edit them. The
-        # admin principal keeps both their branch and the globals.
+        # admin principal keeps both the branch he is inspecting and the
+        # globals.
         # Without this scope the list stays as it was, because the
         # operational flows (reservation, close appointment) need the
         # global machinery to remain listable for every branch.
         if filters.get("scope") == "administrables" and not getattr(
             user, "es_admin_principal", False
         ):
-            scoped = scoped.filter(sucursal_id=getattr(user, "sucursal_id", None))
+            scoped = scoped.filter(sucursal_id=branch_id)
 
         # The toolbar filters have to apply here too, like in every other
         # catalog: the page ships a "Buscar por titulo..." box and a
@@ -2172,7 +2185,7 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
         sucursal_allow_empty = not es_admin_sucursal
         sucursal_hint = "Vacio = recurso global (solo admin principal)."
         if es_admin_sucursal:
-            sucursales = Sucursal.objects.filter(pk=getattr(user, "sucursal_id", None))
+            sucursales = Sucursal.objects.filter(pk=branch_id)
             sucursal_hint = "Solo puedes asignar maquinaria a tu sucursal."
         else:
             sucursales = Sucursal.objects.all()

@@ -9,6 +9,7 @@ import { StatusBadge } from '../../components/admin/StatusBadge'
 import { useApiResource } from '../../hooks/useApiResource'
 import { useDebounce } from '../../hooks/useDebounce'
 import { useNotifications } from '../../providers/NotificationProvider'
+import { useBranchContext } from '../../providers/BranchProvider'
 import {
   createAdminCatalogItem,
   getAdminCatalogDetail,
@@ -469,6 +470,13 @@ function CatalogPage({
   const [activeFilter, setActiveFilter] = useState<'all' | 'true' | 'false'>('all')
   const debouncedQuery = useDebounce(searchQuery, 300)
 
+  // The catalog follows the branch the admin general has selected in the
+  // header switcher: the api client sends it as `X-Selected-Branch-Id` and
+  // the backend scopes the list to it. It has to be a dependency of the
+  // loader, otherwise the list keeps showing the previous branch.
+  const { activeBranch } = useBranchContext()
+  const activeBranchId = activeBranch?.id ?? null
+
   const loader = useMemo(
     () => () =>
       getAdminCatalogDetail(catalogKey, {
@@ -476,7 +484,7 @@ function CatalogPage({
         active: activeFilter,
         scope: listScope,
       }),
-    [catalogKey, debouncedQuery, activeFilter, listScope],
+    [catalogKey, debouncedQuery, activeFilter, listScope, activeBranchId],
   )
   const { data, isLoading, error, reload } = useApiResource(loader)
   const { showNotification } = useNotifications()
