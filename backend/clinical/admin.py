@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from common.admin import BranchScopedAdmin
 from clinical.models import (
     AnalisisEstetico,
     AnalisisEsteticoAlergia,
@@ -7,6 +8,7 @@ from clinical.models import (
     FichaCampo,
     FichaCirugiaEstetica,
     FichaClinica,
+    FichaClinicaDocumento,
     FichaImplanteInjerto,
     FichaRespuestaCampo,
     FichaRespuestaOpcion,
@@ -25,6 +27,20 @@ class AnalisisEsteticoAdmin(admin.ModelAdmin):
 class FichaClinicaAdmin(admin.ModelAdmin):
     list_display = ("id", "operacion", "fecha_ficha", "consentimiento_aceptado")
     list_filter = ("consentimiento_aceptado",)
+
+
+@admin.register(FichaClinicaDocumento)
+class FichaClinicaDocumentoAdmin(BranchScopedAdmin):
+    """The documents attached to a clinical record.
+
+    The file itself lives in the media storage (Spaces in production);
+    this view is the metadata of the attachment.
+    """
+
+    branch_scope = ("ficha__operacion__paciente__sucursal_origen",)
+    list_display = ("id", "ficha", "orden", "uploaded_at")
+    search_fields = ("ficha__operacion__paciente__usuario__username",)
+    ordering = ("ficha", "orden")
 
 
 admin.site.register(PatologiaPorAnalisis)

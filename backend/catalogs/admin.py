@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from common.admin import BranchScopedAdmin
 from catalogs.models import (
     AntecedenteMedico,
     CirugiaEstetica,
@@ -16,10 +17,42 @@ from catalogs.models import (
     ProductoAlergia,
     Sector,
     ServicioConfig,
+    Sucursal,
     TipoAlergia,
     TipoPiel,
     TipoServicio,
 )
+
+
+@admin.register(Sucursal)
+class SucursalAdmin(BranchScopedAdmin):
+    """The branches.
+
+    A branch admin only sees their own branch, and only the admin general
+    can edit it: the app's branch CRUD is @admin_principal_required.
+    """
+
+    branch_scope = ("pk",)
+    list_display = (
+        "nombre",
+        "ciudad",
+        "es_principal",
+        "activa",
+        "especialistas_pueden_abrir_fichas",
+    )
+    list_filter = ("activa", "es_principal")
+    search_fields = ("nombre", "ciudad", "direccion")
+    ordering = ("nombre",)
+
+    def _es_admin_general(self, request):
+        user = request.user
+        return bool(user.is_superuser or getattr(user, "es_admin_principal", False))
+
+    def has_change_permission(self, request, obj=None):
+        return self._es_admin_general(request)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._es_admin_general(request)
 
 
 @admin.register(Sector)

@@ -1,6 +1,14 @@
 from django.contrib import admin
 
-from billing.models import CategoriaGasto, ConfiguracionPagoQR, CuotaPlanPago, GastoSucursal, PagoRealizado
+from common.admin import BranchScopedAdmin
+from billing.models import (
+    CategoriaGasto,
+    ConfiguracionPagoQR,
+    CuotaPlanPago,
+    GastoSucursal,
+    PagoCita,
+    PagoRealizado,
+)
 
 
 @admin.register(CategoriaGasto)
@@ -41,6 +49,35 @@ class CuotaPlanPagoAdmin(admin.ModelAdmin):
     list_display = ("operacion", "nro_cuota", "monto_programado", "fecha_vencimiento", "estado")
     list_filter = ("estado",)
     search_fields = ("operacion__paciente__usuario__username",)
+
+
+@admin.register(PagoCita)
+class PagoCitaAdmin(BranchScopedAdmin):
+    """The payments attached to an appointment.
+
+    The branch comes from whichever of the three appointment kinds the
+    payment points at.
+    """
+
+    branch_scope = (
+        "cita_medica__operacion__paciente__sucursal_origen",
+        "cita_cliente_libre__cliente__sucursal_origen",
+        "cita_prospecto__prospecto__sucursal_registro",
+    )
+    list_display = (
+        "id",
+        "cita_medica",
+        "cita_cliente_libre",
+        "cita_prospecto",
+        "monto_pagado",
+        "metodo_pago",
+        "estado_verificacion",
+        "created_at",
+    )
+    list_filter = ("metodo_pago", "estado_verificacion")
+    search_fields = ("comprobante_url", "detalles_pago")
+    date_hierarchy = "created_at"
+    ordering = ("-created_at",)
 
 
 @admin.register(ConfiguracionPagoQR)

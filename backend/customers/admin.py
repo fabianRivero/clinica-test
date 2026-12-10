@@ -1,6 +1,13 @@
 from django.contrib import admin
 
-from customers.models import Cliente, HuellaBiometricaCliente, Prospecto
+from common.admin import BranchScopedAdmin
+from customers.models import (
+    Cliente,
+    HuellaBiometricaCliente,
+    Prospecto,
+    ProspectoConversionBorrador,
+    ProspectoConversionBorradorDocumento,
+)
 
 
 @admin.register(Cliente)
@@ -52,5 +59,40 @@ class ProspectoAdmin(admin.ModelAdmin):
     )
     list_filter = ("estado",)
     search_fields = ("primer_nombre", "segundo_nombre", "apellido_paterno", "apellido_materno", "telefono")
+
+
+@admin.register(ProspectoConversionBorrador)
+class ProspectoConversionBorradorAdmin(BranchScopedAdmin):
+    """The conversion wizard draft, scoped to the branch of the prospect."""
+
+    branch_scope = ("prospecto__sucursal_registro", "cliente__sucursal_origen")
+    list_display = (
+        "id",
+        "prospecto",
+        "cliente",
+        "paso_actual",
+        "paso_usuario_completado",
+        "paso_operacion_completado",
+        "paso_ficha_completado",
+        "paso_biometria_completado",
+        "created_at",
+    )
+    list_filter = ("paso_actual",)
+    search_fields = ("prospecto__primer_nombre", "prospecto__apellido_paterno")
+    date_hierarchy = "created_at"
+    ordering = ("-created_at",)
+
+
+@admin.register(ProspectoConversionBorradorDocumento)
+class ProspectoConversionBorradorDocumentoAdmin(BranchScopedAdmin):
+    """The documents attached to a conversion draft."""
+
+    branch_scope = (
+        "borrador__prospecto__sucursal_registro",
+        "borrador__cliente__sucursal_origen",
+    )
+    list_display = ("id", "borrador", "orden", "uploaded_at")
+    ordering = ("borrador", "orden")
+
 
 # Register your models here.
