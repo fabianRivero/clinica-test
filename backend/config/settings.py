@@ -76,7 +76,10 @@ CSRF_TRUSTED_ORIGINS = env_list(
 
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    # The ``admin`` app with our own AdminSite (throttled login). It keeps
+    # the ``admin`` label, so the templates and the ``admin:`` namespace
+    # keep working; see common/admin_apps.py.
+    "common.admin_apps.ClinicAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",

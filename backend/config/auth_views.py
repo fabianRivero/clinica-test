@@ -13,6 +13,7 @@ from django.views.decorators.http import require_GET, require_POST, require_http
 from django.db import transaction
 
 from config.api_helpers import json_response
+from common.login_throttle import throttle_login
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +120,7 @@ def auth_me(request):
 
 
 @require_POST
+@throttle_login("staff", "username")
 def auth_login(request):
     try:
         payload = json.loads(request.body.decode("utf-8"))

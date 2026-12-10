@@ -34,6 +34,7 @@ from config.api_helpers import (
 from customers.models import Cliente
 from operations.models import CitaClienteLibre, CitaMedica, CitaProspecto, EventoConfirmacionCita, Operacion, TabletKiosko
 from operations.scheduling import mark_expired_programmed_appointments_as_no_show
+from common.login_throttle import throttle_login
 
 
 RESERVATION_WINDOW_DAYS = 35
@@ -1126,6 +1127,7 @@ def client_tablet_current_appointment(request):
 
 
 @require_POST
+@throttle_login("tablet-kiosk", "codigo")
 def tablet_kiosk_login(request):
     payload = _load_payload(request)
     if payload is None:
@@ -1153,6 +1155,7 @@ def tablet_kiosk_login(request):
 
 @require_POST
 @_tablet_kiosk_required
+@throttle_login("tablet-client", "username")
 def tablet_client_login(request):
     payload = _load_payload(request)
     if payload is None:
