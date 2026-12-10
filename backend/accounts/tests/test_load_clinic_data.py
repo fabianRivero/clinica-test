@@ -31,7 +31,11 @@ from catalogs.models import (
     TipoServicio,
 )
 from clinical.models import FichaCampo, FichaSeccion
-from operations.models import TabletKiosko
+from operations.models import (
+    AgendaHabitualDia,
+    AgendaHabitualEspecialista,
+    TabletKiosko,
+)
 from staff.models import Especialidad, Especialista, EspecialistaEspecialidad
 
 
@@ -625,95 +629,6 @@ class LoadClinicDataTests(TestCase):
         self.assertTrue(TipoServicio.objects.filter(tipo="Tratamiento estetico").exists())
 
 
-class ClinicDataConsultasTests(TestCase):
-    """``consultas`` declares the procedure-less services.
-
-    The prospect booking flow looks up a service with NO procedure
-    (``_medical_appointment_service_config``): a prospect has no medical
-    procedure to book yet. Without one of these the "Agendar cita" button
-    answers 400.
-    """
-
-    def test_consultas_creates_a_service_without_procedure(self):
-        payload = _payload()
-        payload["consultas"] = [
-            {
-                "tipo_servicio": "Cita de consulta",
-                "precio_base": "40.00",
-                "activo": True,
-            }
-        ]
-        _run(payload)
-
-        servicio = ServicioConfig.objects.get(
-            tipo_servicio__tipo="Cita de consulta",
-            proc_estetico__isnull=True,
-        )
-        self.assertEqual(servicio.precio_base, Decimal("40.00"))
-        self.assertTrue(servicio.activo)
-        self.assertIsNone(servicio.sector_id)
-
-    def test_the_consultation_is_what_the_prospect_booking_finds(self):
-        payload = _payload()
-        payload["consultas"] = [
-            {
-                "tipo_servicio": "Cita de consulta",
-                "precio_base": "40.00",
-                "activo": True,
-            }
-        ]
-        _run(payload)
-
-        from config.api_views import _medical_appointment_service_config
-
-        service_config = _medical_appointment_service_config()
-        self.assertIsNotNone(service_config)
-        self.assertEqual(service_config.tipo_servicio.tipo, "Cita de consulta")
-        self.assertIsNone(service_config.proc_estetico_id)
-
-    def test_loading_twice_does_not_duplicate_the_consultation(self):
-        payload = _payload()
-        payload["consultas"] = [
-            {
-                "tipo_servicio": "Cita de consulta",
-                "precio_base": "40.00",
-                "activo": True,
-            }
-        ]
-        _run(payload)
-        _run(payload)
-
-        self.assertEqual(
-            ServicioConfig.objects.filter(
-                tipo_servicio__tipo="Cita de consulta", proc_estetico__isnull=True
-            ).count(),
-            1,
-        )
-
-    def test_a_consultation_without_precio_is_rejected(self):
-        payload = _payload()
-        payload["consultas"] = [{"tipo_servicio": "Cita de consulta"}]
-
-        with self.assertRaises(CommandError):
-            _run(payload)
-
-    def test_a_consultation_without_tipo_de_servicio_is_rejected(self):
-        payload = _payload()
-        payload["consultas"] = [{"precio_base": "40.00"}]
-
-        with self.assertRaises(CommandError):
-            _run(payload)
-
-    def test_the_same_consultation_cannot_be_declared_twice(self):
-        payload = _payload()
-        payload["consultas"] = [
-            {"tipo_servicio": "Cita de consulta", "precio_base": "40.00"},
-            {"tipo_servicio": "Cita de consulta", "precio_base": "130.00"},
-        ]
-
-        with self.assertRaises(CommandError):
-            _run(payload)
-
     def test_renombrar_tratamientos_keeps_its_ficha_and_price(self):
         """Renaming in place: the file declares the NEW name."""
         _run(_payload())
@@ -877,3 +792,196 @@ class ClinicDataConsultasTests(TestCase):
             codigo="PROTECTOR_SOLAR",
         )
         self.assertEqual(otra.grupo_opciones.codigo, "SI_NO")
+
+
+class ClinicDataConsultasTests(TestCase):
+    """``consultas`` declares the procedure-less services.
+
+    The prospect booking flow looks up a service with NO procedure
+    (``_medical_appointment_service_config``): a prospect has no medical
+    procedure to book yet. Without one of these the "Agendar cita" button
+    answers 400.
+    """
+
+    def test_consultas_creates_a_service_without_procedure(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {
+                "tipo_servicio": "Cita de consulta",
+                "precio_base": "40.00",
+                "activo": True,
+            }
+        ]
+        _run(payload)
+
+        servicio = ServicioConfig.objects.get(
+            tipo_servicio__tipo="Cita de consulta",
+            proc_estetico__isnull=True,
+        )
+        self.assertEqual(servicio.precio_base, Decimal("40.00"))
+        self.assertTrue(servicio.activo)
+        self.assertIsNone(servicio.sector_id)
+
+    def test_the_consultation_is_what_the_prospect_booking_finds(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {
+                "tipo_servicio": "Cita de consulta",
+                "precio_base": "40.00",
+                "activo": True,
+            }
+        ]
+        _run(payload)
+
+        from config.api_views import _medical_appointment_service_config
+
+        service_config = _medical_appointment_service_config()
+        self.assertIsNotNone(service_config)
+        self.assertEqual(service_config.tipo_servicio.tipo, "Cita de consulta")
+        self.assertIsNone(service_config.proc_estetico_id)
+
+    def test_loading_twice_does_not_duplicate_the_consultation(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {
+                "tipo_servicio": "Cita de consulta",
+                "precio_base": "40.00",
+                "activo": True,
+            }
+        ]
+        _run(payload)
+        _run(payload)
+
+        self.assertEqual(
+            ServicioConfig.objects.filter(
+                tipo_servicio__tipo="Cita de consulta", proc_estetico__isnull=True
+            ).count(),
+            1,
+        )
+
+    def test_a_consultation_without_precio_is_rejected(self):
+        payload = _payload()
+        payload["consultas"] = [{"tipo_servicio": "Cita de consulta"}]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_a_consultation_without_tipo_de_servicio_is_rejected(self):
+        payload = _payload()
+        payload["consultas"] = [{"precio_base": "40.00"}]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_the_same_consultation_cannot_be_declared_twice(self):
+        payload = _payload()
+        payload["consultas"] = [
+            {"tipo_servicio": "Cita de consulta", "precio_base": "40.00"},
+            {"tipo_servicio": "Cita de consulta", "precio_base": "130.00"},
+        ]
+
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+
+class ClinicDataAgendaTests(TestCase):
+    """``agenda`` declares the habitual schedule of a specialist.
+
+    Without a habitual agenda a branch has no available dates, so the
+    prospect booking calendar comes up empty.
+    """
+
+    AGENDA = {
+        "dias": ["lunes", "martes", "miercoles", "jueves", "viernes"],
+        "hora_inicio": "08:00",
+        "hora_fin": "18:00",
+    }
+
+    def _payload_with_agenda(self, agenda=None):
+        payload = _payload()
+        especialista = payload["especialistas"][0]
+        if agenda is not False:
+            especialista["agenda"] = self.AGENDA if agenda is None else agenda
+        return payload
+
+    def test_agenda_creates_the_habitual_schedule(self):
+        _run(self._payload_with_agenda())
+
+        habit = AgendaHabitualEspecialista.objects.get(
+            especialista__usuario__username="dr.martinez"
+        )
+        self.assertEqual(habit.hora_inicio.strftime("%H:%M"), "08:00")
+        self.assertEqual(habit.hora_fin.strftime("%H:%M"), "18:00")
+        self.assertTrue(habit.activo)
+        self.assertEqual(habit.sucursal.nombre, "Sede Central")
+
+    def test_the_days_are_monday_to_friday(self):
+        _run(self._payload_with_agenda())
+
+        habit = AgendaHabitualEspecialista.objects.get(
+            especialista__usuario__username="dr.martinez"
+        )
+        dias = list(habit.dias.values_list("dia_semana", flat=True).order_by("dia_semana"))
+        # DiaSemana: 0 = domingo .. 6 = sabado.
+        self.assertEqual(dias, [1, 2, 3, 4, 5])
+
+    def test_the_days_also_accept_the_numbers(self):
+        _run(self._payload_with_agenda({"dias": [1, 2, 3, 4, 5], "hora_inicio": "09:00", "hora_fin": "17:00"}))
+
+        habit = AgendaHabitualEspecialista.objects.get(
+            especialista__usuario__username="dr.martinez"
+        )
+        dias = list(habit.dias.values_list("dia_semana", flat=True).order_by("dia_semana"))
+        self.assertEqual(dias, [1, 2, 3, 4, 5])
+        self.assertEqual(habit.hora_inicio.strftime("%H:%M"), "09:00")
+
+    def test_a_specialist_without_agenda_gets_no_schedule(self):
+        _run(self._payload_with_agenda(agenda=False))
+
+        self.assertFalse(
+            AgendaHabitualEspecialista.objects.filter(
+                especialista__usuario__username="dr.martinez"
+            ).exists()
+        )
+
+    def test_loading_twice_does_not_duplicate_the_days(self):
+        _run(self._payload_with_agenda())
+        _run(self._payload_with_agenda())
+
+        habit = AgendaHabitualEspecialista.objects.get(
+            especialista__usuario__username="dr.martinez"
+        )
+        self.assertEqual(habit.dias.count(), 5)
+
+    def test_an_unknown_weekday_is_rejected(self):
+        payload = self._payload_with_agenda(
+            {"dias": ["lunes", "fundia"], "hora_inicio": "08:00", "hora_fin": "18:00"}
+        )
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_the_agenda_needs_its_days(self):
+        payload = self._payload_with_agenda(
+            {"hora_inicio": "08:00", "hora_fin": "18:00"}
+        )
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_the_agenda_needs_its_hours(self):
+        payload = self._payload_with_agenda({"dias": ["lunes"]})
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_hora_fin_must_be_after_hora_inicio(self):
+        payload = self._payload_with_agenda(
+            {"dias": ["lunes"], "hora_inicio": "18:00", "hora_fin": "08:00"}
+        )
+        with self.assertRaises(CommandError):
+            _run(payload)
+
+    def test_an_invalid_hour_is_rejected(self):
+        payload = self._payload_with_agenda(
+            {"dias": ["lunes"], "hora_inicio": "8am", "hora_fin": "18:00"}
+        )
+        with self.assertRaises(CommandError):
+            _run(payload)

@@ -59,7 +59,8 @@ Data file shape (every top-level key is optional)::
 
 import json
 import os
-from datetime import date
+import unicodedata
+from datetime import date, time
 from decimal import Decimal, InvalidOperation
 
 from django.core.validators import validate_email
@@ -80,7 +81,7 @@ from catalogs.models import (
     TipoServicio,
 )
 from clinical.models import FichaCampo, FichaSeccion
-from operations.models import TabletKiosko
+from operations.models import AgendaHabitualDia, AgendaHabitualEspecialista, TabletKiosko
 from staff.models import Especialidad, Especialista, EspecialistaEspecialidad
 
 
@@ -101,6 +102,18 @@ FIELD_TYPES = {}
 for _code, _label in FichaCampo.TipoCampo.choices:
     FIELD_TYPES[_code.upper()] = _code
     FIELD_TYPES[_label.upper()] = _code
+
+#: Weekday names accepted in a specialist's ``agenda.dias``. The values are
+#: ``DiaSemana`` codes (0 = Sunday .. 6 = Saturday).
+DIAS_SEMANA = {
+    "domingo": 0,
+    "lunes": 1,
+    "martes": 2,
+    "miercoles": 3,
+    "jueves": 4,
+    "viernes": 5,
+    "sabado": 6,
+}
 
 
 def _text(entry, key, default=""):
@@ -123,6 +136,69 @@ def _decimal(entry, key, context):
     if value < 0:
         raise ClinicDataError(f"{context}: '{key}' no puede ser negativo ({raw!r}).")
     return value
+
+
+def _hora(entry, key, context):
+    """Return a ``HH:MM`` time field or raise with a precise message."""
+    raw = _text(entry, key)
+    if not raw:
+        raise ClinicDataError(f"{context}: falta '{key}'.")
+    try:
+        horas, _, minutos = raw.partition(":")
+        return time(int(horas), int(minutos))
+    except (TypeError, ValueError):
+        raise ClinicDataError(f"{context}: '{key}' no es una hora valida ({raw!r}).")
+
+
+def _sin_acentos(value):
+    """Lowercase and drop the accents, so 'Miercoles' matches 'miércoles'."""
+    normalizado = "".join(
+        c for c in unicodedata.normalize("NFD", value) if unicodedata.category(c) != "Mn"
+    )
+    return normalizado.lower()
+
+
+def _validate_agenda(raw, context):
+    """Validate the optional habitual schedule of a specialist.
+
+    The file may name the weekdays (``"lunes"``) or give the
+    ``DiaSemana`` number (1 = Monday .. 5 = Friday).
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ClinicDataError(f"{context}: 'agenda' debe ser un objeto.")
+    dias_raw = raw.get("dias")
+    if not isinstance(dias_raw, list) or not dias_raw:
+        raise ClinicDataError(f"{context}: 'agenda' necesita 'dias'.")
+    dias = []
+    for item in dias_raw:
+        if isinstance(item, bool):
+            raise ClinicDataError(f"{context}: dia de la semana invalido ({item!r}).")
+        if isinstance(item, int):
+            dia = item
+        else:
+            nombre = _sin_acentos(str(item).strip())
+            if nombre not in DIAS_SEMANA:
+                raise ClinicDataError(
+                    f"{context}: dia de la semana desconocido ({item!r})."
+                )
+            dia = DIAS_SEMANA[nombre]
+        if dia not in range(7):
+            raise ClinicDataError(f"{context}: dia de la semana invalido ({item!r}).")
+        if dia not in dias:
+            dias.append(dia)
+    hora_inicio = _hora(raw, "hora_inicio", context)
+    hora_fin = _hora(raw, "hora_fin", context)
+    if hora_fin <= hora_inicio:
+        raise ClinicDataError(
+            f"{context}: 'hora_fin' debe ser posterior a 'hora_inicio'."
+        )
+    return {
+        "dias": sorted(dias),
+        "hora_inicio": hora_inicio,
+        "hora_fin": hora_fin,
+    }
 
 
 def read_payload(path):
@@ -263,6 +339,7 @@ def build_plan(payload):
         person["observaciones"] = _text(raw, "observaciones")
         person["puede_abrir_fichas"] = bool(raw.get("puede_abrir_fichas", True))
         person["sucursal_base"] = _text(raw, "sucursal_base")
+        person["agenda"] = _validate_agenda(raw.get("agenda"), context)
         person["especialidades"] = [
             _text(s, "nombre") if isinstance(s, dict) else str(s).strip()
             for s in (raw.get("especialidades") or [])
@@ -723,9 +800,17 @@ def report_plan(plan):
 
     lines.append("  Especialistas:")
     for person in plan["especialistas"]:
+        agenda = person.get("agenda")
+        horario = "(sin agenda)"
+        if agenda:
+            horario = (
+                f"{agenda['hora_inicio']:%H:%M}-{agenda['hora_fin']:%H:%M} "
+                f"dias: {', '.join(str(d) for d in agenda['dias'])}"
+            )
         lines.append(
             f"    - {person['username']} | base: {person['sucursal_base'] or '(sin asignar)'} "
-            f"| especialidades: {', '.join(person['especialidades']) or '(ninguna)'}"
+            f"| especialidades: {', '.join(person['especialidades']) or '(ninguna)'} "
+            f"| horario: {horario}"
         )
 
     lines.append("  Tratamientos:")
@@ -794,6 +879,36 @@ def report_plan(plan):
 # ------------------------------------------------------------------
 # Apply
 # ------------------------------------------------------------------
+
+
+def sync_agenda(especialista, sucursal_base, agenda):
+    """Create or update the habitual schedule of a specialist.
+
+    Without a habitual agenda the branch has no available dates, so the
+    prospect booking calendar comes up empty.
+    """
+    if not agenda:
+        return
+    habit, _ = AgendaHabitualEspecialista.objects.update_or_create(
+        especialista=especialista,
+        sucursal=sucursal_base,
+        defaults={
+            "fecha_inicio": date(2024, 1, 1),
+            "fecha_fin": date(2099, 12, 31),
+            "hora_inicio": agenda["hora_inicio"],
+            "hora_fin": agenda["hora_fin"],
+            "activo": True,
+            "detalle": (
+                f"Horario habitual {agenda['hora_inicio']:%H:%M} - "
+                f"{agenda['hora_fin']:%H:%M}"
+            ),
+        },
+    )
+    AgendaHabitualDia.objects.filter(agenda=habit).exclude(
+        dia_semana__in=agenda["dias"]
+    ).delete()
+    for dia in agenda["dias"]:
+        AgendaHabitualDia.objects.update_or_create(agenda=habit, dia_semana=dia)
 
 
 def sync_consultas(consultas):
@@ -1069,6 +1184,7 @@ def apply_plan(plan):
             EspecialistaEspecialidad.objects.update_or_create(
                 especialista_id=especialista.pk, especialidad_id=especialidad.pk
             )
+        sync_agenda(especialista, sucursal_base, person.get("agenda"))
 
     # -- medical-record templates -----------------------------------
     procedure_sectors = {

@@ -734,7 +734,9 @@ def seed_schedules(specialists):
                 "detalle": "Horario base 08:00 - 18:00",
             },
         )
-        for day in range(5):
+        # DiaSemana: 0 = domingo .. 6 = sabado. Monday to Friday is 1..5;
+        # range(5) would have seeded Sunday to Thursday.
+        for day in range(1, 6):
             AgendaHabitualDia.objects.update_or_create(
                 agenda=habit, dia_semana=day, defaults={}
             )

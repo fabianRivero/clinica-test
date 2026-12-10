@@ -14,6 +14,11 @@
     "prioridad sobre el tratamiento): DEP -> ficha de depilacion (13 campos),",
     "MAN -> ficha de manchas (13), TAT -> ficha de tatuajes (9).",
     "",
+    "Cada especialista puede declarar su 'agenda' habitual:",
+    "{'dias': ['lunes', ...], 'hora_inicio': '08:00', 'hora_fin': '18:00'}.",
+    "Sin agenda habitual la sucursal no tiene fechas disponibles y el",
+    "agendado de citas de prospectos muestra el calendario vacio.",
+    "",
     "'consultas' declara servicios SIN procedimiento (solo 'tipo_servicio',",
     "'precio_base' y 'activo'). Son los que usa el agendado de citas de",
     "prospectos: un prospecto todavia no tiene procedimiento que agendar."
@@ -104,6 +109,7 @@
       "fechaNacimiento": "1990-01-01",
       "sucursal_base": "La Paz",
       "puede_abrir_fichas": true,
+      "agenda": { "dias": ["lunes", "martes", "miercoles", "jueves", "viernes"], "hora_inicio": "08:00", "hora_fin": "18:00" },
       "especialidades": [
         "Dermatología laser",
         "Medicina estética",
@@ -122,6 +128,7 @@
       "fechaNacimiento": "1990-01-01",
       "sucursal_base": "La Paz",
       "puede_abrir_fichas": true,
+      "agenda": { "dias": ["lunes", "martes", "miercoles", "jueves", "viernes"], "hora_inicio": "08:00", "hora_fin": "18:00" },
       "especialidades": [
         "Dermatología laser",
         "Medicina estética",
@@ -140,6 +147,7 @@
       "fechaNacimiento": "1990-01-01",
       "sucursal_base": "La Paz",
       "puede_abrir_fichas": true,
+      "agenda": { "dias": ["lunes", "martes", "miercoles", "jueves", "viernes"], "hora_inicio": "08:00", "hora_fin": "18:00" },
       "especialidades": [
         "Dermatología laser",
         "Medicina estética",
@@ -158,6 +166,7 @@
       "fechaNacimiento": "1990-01-01",
       "sucursal_base": "Cochabamba",
       "puede_abrir_fichas": true,
+      "agenda": { "dias": ["lunes", "martes", "miercoles", "jueves", "viernes"], "hora_inicio": "08:00", "hora_fin": "18:00" },
       "especialidades": [
         "Dermatología laser",
         "Medicina estética",
@@ -176,6 +185,7 @@
       "fechaNacimiento": "1990-01-01",
       "sucursal_base": "Cochabamba",
       "puede_abrir_fichas": true,
+      "agenda": { "dias": ["lunes", "martes", "miercoles", "jueves", "viernes"], "hora_inicio": "08:00", "hora_fin": "18:00" },
       "especialidades": [
         "Dermatología laser",
         "Medicina estética",
