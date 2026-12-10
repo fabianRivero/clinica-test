@@ -36,7 +36,6 @@ from operations.models import CitaClienteLibre, CitaMedica, CitaProspecto, Event
 from operations.scheduling import mark_expired_programmed_appointments_as_no_show
 from common.login_throttle import throttle_login
 
-
 RESERVATION_WINDOW_DAYS = 35
 BLOCKING_RESERVATION_STATES = {
     CitaMedica.Estado.PROGRAMADA,
@@ -1155,7 +1154,6 @@ def tablet_kiosk_login(request):
 
 @require_POST
 @_tablet_kiosk_required
-@throttle_login("tablet-client", "username")
 def tablet_client_login(request):
     payload = _load_payload(request)
     if payload is None:

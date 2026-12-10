@@ -27,6 +27,11 @@ from django.core.cache import cache
 from django.http import JsonResponse
 
 MAX_ATTEMPTS = 5
+# The per-IP limit is looser on purpose: a clinic works behind a single NAT,
+# so five typos from anyone would lock the whole office out. The per-account
+# limit is the one that protects an account; the per-IP one only has to
+# stop a host from spraying many accounts.
+MAX_ATTEMPTS_PER_IP = 20
 LOCKOUT_SECONDS = 300
 CACHE_PREFIX = "login_throttle"
 
@@ -39,6 +44,7 @@ class LoginAttemptState:
     attempts: int
     remaining: int
     retry_after: int
+    limit: int = MAX_ATTEMPTS
 
 
 def client_ip(request) -> str:
@@ -63,13 +69,16 @@ def client_ip(request) -> str:
     return (request.META.get("REMOTE_ADDR") or "").strip()
 
 
-def _keys(scope: str, identifier: str, ip: str) -> list[str]:
-    keys = []
+def _counters(scope: str, identifier: str, ip: str) -> list[tuple[str, int]]:
+    """The counters guarding a scope, with the limit of each one."""
+    counters: list[tuple[str, int]] = []
     if identifier:
-        keys.append(f"{CACHE_PREFIX}:{scope}:user:{identifier.strip().lower()}")
+        counters.append(
+            (f"{CACHE_PREFIX}:{scope}:user:{identifier.strip().lower()}", MAX_ATTEMPTS)
+        )
     if ip:
-        keys.append(f"{CACHE_PREFIX}:{scope}:ip:{ip}")
-    return keys
+        counters.append((f"{CACHE_PREFIX}:{scope}:ip:{ip}", MAX_ATTEMPTS_PER_IP))
+    return counters
 
 
 def _read(key: str) -> tuple[int, float]:
@@ -86,28 +95,29 @@ def _read(key: str) -> tuple[int, float]:
 def attempt_state(scope: str, identifier: str, ip: str) -> LoginAttemptState:
     """Current state, without mutating anything."""
     worst: LoginAttemptState | None = None
-    for key in _keys(scope, identifier, ip):
+    for key, limit in _counters(scope, identifier, ip):
         count, last_failure = _read(key)
         retry_after = 0
-        if count >= MAX_ATTEMPTS:
+        if count >= limit:
             retry_after = max(0, int(LOCKOUT_SECONDS - (time.time() - last_failure)))
         state = LoginAttemptState(
-            allowed=count < MAX_ATTEMPTS,
+            allowed=count < limit,
             attempts=count,
-            remaining=max(0, MAX_ATTEMPTS - count),
+            remaining=max(0, limit - count),
             retry_after=retry_after,
+            limit=limit,
         )
         if worst is None or state.remaining < worst.remaining:
             worst = state
     if worst is None:
-        return LoginAttemptState(True, 0, MAX_ATTEMPTS, 0)
+        return LoginAttemptState(True, 0, MAX_ATTEMPTS, 0, MAX_ATTEMPTS)
     return worst
 
 
 def register_failure(scope: str, identifier: str, ip: str) -> LoginAttemptState:
     """Record a failed attempt and return the new state."""
     now = time.time()
-    for key in _keys(scope, identifier, ip):
+    for key, _limit in _counters(scope, identifier, ip):
         count, _ = _read(key)
         count += 1
         # The TTL is the cool down measured from the LAST failure, so the
@@ -118,14 +128,14 @@ def register_failure(scope: str, identifier: str, ip: str) -> LoginAttemptState:
 
 def clear_attempts(scope: str, identifier: str, ip: str) -> None:
     """Forget the counters after a successful login."""
-    for key in _keys(scope, identifier, ip):
+    for key, _limit in _counters(scope, identifier, ip):
         cache.delete(key)
 
 
 def remaining_text(state: LoginAttemptState) -> str:
     if state.remaining <= 0:
         return (
-            f"Superaste el limite de {MAX_ATTEMPTS} intentos. "
+            f"Superaste el limite de {state.limit} intentos. "
             f"Espera {state.retry_after} segundos antes de volver a intentar."
         )
     plural = "intento" if state.remaining == 1 else "intentos"
@@ -211,6 +221,7 @@ def throttle_login(scope: str, identifier_field: str):
 
 __all__ = [
     "MAX_ATTEMPTS",
+    "MAX_ATTEMPTS_PER_IP",
     "LOCKOUT_SECONDS",
     "LoginAttemptState",
     "attempt_state",

@@ -21,6 +21,7 @@ from catalogs.models import Sucursal
 from common.login_throttle import (
     LOCKOUT_SECONDS,
     MAX_ATTEMPTS,
+    MAX_ATTEMPTS_PER_IP,
     attempt_state,
     client_ip,
     register_failure,
@@ -36,6 +37,25 @@ class LoginThrottlePolicyTests(TestCase):
     def test_policy_is_five_attempts_and_five_minutes(self):
         self.assertEqual(MAX_ATTEMPTS, 5)
         self.assertEqual(LOCKOUT_SECONDS, 300)
+
+    def test_the_ip_limit_is_looser_than_the_account_limit(self):
+        """A clinic shares one NAT address, so the IP limit must not be as
+        tight as the per-account one."""
+        self.assertGreater(MAX_ATTEMPTS_PER_IP, MAX_ATTEMPTS)
+
+    def test_five_failures_from_one_ip_do_not_block_another_account(self):
+        for i in range(MAX_ATTEMPTS):
+            register_failure("staff", f"usuario-{i}", "1.2.3.4")
+        state = attempt_state("staff", "otro-usuario", "1.2.3.4")
+        self.assertTrue(state.allowed)
+        self.assertEqual(state.remaining, MAX_ATTEMPTS)
+
+    def test_the_ip_limit_blocks_after_its_own_threshold(self):
+        for i in range(MAX_ATTEMPTS_PER_IP):
+            register_failure("staff", f"usuario-{i}", "1.2.3.4")
+        state = attempt_state("staff", "otro-usuario", "1.2.3.4")
+        self.assertFalse(state.allowed)
+        self.assertEqual(state.limit, MAX_ATTEMPTS_PER_IP)
 
     def test_counter_is_per_account_and_per_ip(self):
         register_failure("staff", "alguien", "1.2.3.4")
@@ -198,6 +218,24 @@ class TabletLoginThrottleTests(TestCase):
         self.assertEqual(response.status_code, 200)
 
         state = attempt_state("tablet-kiosk", self.kiosko.codigo, "127.0.0.1")
+        self.assertEqual(state.attempts, 0)
+
+    def test_the_client_login_is_not_throttled(self):
+        """The client login on the tablet sits behind the kiosk session, so it
+        does not carry the five attempt limit: whoever reaches it already
+        proved they hold a valid kiosk credential."""
+        # A kiosk session is required first, so the endpoint answers 401
+        # with the session error and never counts an attempt.
+        for _ in range(MAX_ATTEMPTS + 3):
+            response = self.client.post(
+                "/api/client/tablet/client/login/",
+                data=json.dumps({"username": "alguien", "password": "mala"}),
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 401)
+            self.assertIn("Sesion de tablet requerida", response.json()["detail"])
+
+        state = attempt_state("tablet-client", "alguien", "127.0.0.1")
         self.assertEqual(state.attempts, 0)
 
 
