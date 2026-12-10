@@ -2131,6 +2131,19 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
         else:
             scoped = Maquinaria.objects.none()
 
+        # The management surface asks for `scope=administrables`: only the
+        # rows this user can actually manage here. A branch admin administers
+        # their own branch only — the global rows belong to the admin
+        # principal, which is also the only role allowed to edit them. The
+        # admin principal keeps both their branch and the globals.
+        # Without this scope the list stays as it was, because the
+        # operational flows (reservation, close appointment) need the
+        # global machinery to remain listable for every branch.
+        if filters.get("scope") == "administrables" and not getattr(
+            user, "es_admin_principal", False
+        ):
+            scoped = scoped.filter(sucursal_id=getattr(user, "sucursal_id", None))
+
         # The toolbar filters have to apply here too, like in every other
         # catalog: the page ships a "Buscar por titulo..." box and a
         # "Filtrar por estado" select, which the frontend turns into `?q=`
@@ -6486,6 +6499,7 @@ def admin_catalogo_detalle(request, catalog_key):
         )
     sector_id = request.GET.get("sector", "")
     proc_estetico_id = request.GET.get("proc_estetico", "")
+    scope = request.GET.get("scope", "")
     try:
         data = _catalog_page_data(
             catalog_key,
@@ -6494,9 +6508,16 @@ def admin_catalogo_detalle(request, catalog_key):
             request=request,
             sector_id=sector_id,
             proc_estetico_id=proc_estetico_id,
+            scope=scope,
         )
     except KeyError:
         return json_response({"detail": "El catalogo solicitado no existe."}, status=404)
+    # Only the admin principal may soft-delete a catalog row: the catalog
+    # state endpoint is @admin_principal_required. The catalog page uses
+    # this flag to hide the toggle instead of letting the admin hit a 403.
+    data["canToggleState"] = bool(
+        request.user.is_superuser or request.user.es_admin_principal
+    )
     return json_response(data)
 
 

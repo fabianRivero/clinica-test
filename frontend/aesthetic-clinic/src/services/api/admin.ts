@@ -944,6 +944,12 @@ export function getAdminCatalogs() {
 export type AdminCatalogListParams = {
   q?: string
   active?: 'true' | 'false' | 'all'
+  /**
+   * Restricts the list to the rows the current user can manage in the
+   * catalog. `'administrables'` is what the machinery catalog uses so a
+   * branch admin only sees their own branch.
+   */
+  scope?: 'administrables'
 }
 
 export function getAdminCatalogDetail(
@@ -953,6 +959,7 @@ export function getAdminCatalogDetail(
   const query = new URLSearchParams()
   if (params.q && params.q.trim()) query.set('q', params.q.trim())
   if (params.active && params.active !== 'all') query.set('active', params.active)
+  if (params.scope) query.set('scope', params.scope)
   const search = query.toString()
   return requestJson<AdminCatalogDetailResponse>(
     `/api/admin/catalogos/${catalogKey}/${search ? `?${search}` : ''}`,

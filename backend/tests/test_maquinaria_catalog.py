@@ -381,3 +381,134 @@ class MaquinariaCatalogFilterTests(TestCase):
         titles = [item["title"] for item in response.json()["items"]]
         self.assertIn("Equipo de ultrasonido", titles)
         self.assertNotIn("Equipo del norte", titles)
+
+
+class MaquinariaBranchScopeTests(TestCase):
+    """Branch admins manage ONLY their own branch's machinery.
+
+    Rules (admin_sucursal):
+    - The management surface (`?scope=administrables`) lists only the rows
+      of their own branch: no global rows, no rows of another branch.
+    - The operational list (no scope) keeps the global rows, because the
+      reservation/conflict engine treats a global machine as usable by any
+      branch (`operations/scheduling.py`).
+    - Only the admin principal may deactivate (soft delete) machinery.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.rol_admin_principal = Rol.objects.create(rol="ADMIN_PRINCIPAL")
+        cls.rol_admin_sucursal = Rol.objects.create(rol="ADMIN_SUCURSAL")
+
+        cls.sucursal_centro = Sucursal.objects.create(
+            nombre="Centro", ciudad="La Paz", direccion="Av. 1", activa=True
+        )
+        cls.sucursal_norte = Sucursal.objects.create(
+            nombre="Norte", ciudad="Cochabamba", direccion="Av. 2", activa=True
+        )
+
+        cls.admin_general = Usuario.objects.create_user(
+            username="admin.general.scope",
+            password="password123",
+            primer_nombre="Admin",
+            apellido_paterno="General",
+            rol=cls.rol_admin_principal,
+            sucursal=cls.sucursal_centro,
+        )
+        cls.admin_centro = Usuario.objects.create_user(
+            username="admin.centro.scope",
+            password="password123",
+            primer_nombre="Admin",
+            apellido_paterno="Centro",
+            rol=cls.rol_admin_sucursal,
+            sucursal=cls.sucursal_centro,
+        )
+
+        cls.global_maq = Maquinaria.objects.create(
+            nombre="Bano de parafina", cantidad_total=1, sucursal=None
+        )
+        cls.centro_maq = Maquinaria.objects.create(
+            nombre="Camilla electrica",
+            cantidad_total=1,
+            sucursal=cls.sucursal_centro,
+        )
+        cls.norte_maq = Maquinaria.objects.create(
+            nombre="Criolipolisis", cantidad_total=1, sucursal=cls.sucursal_norte
+        )
+
+    def setUp(self):
+        self.url = "/api/admin/catalogos/maquinaria/"
+        self.estado_url = "/api/admin/catalogos/maquinaria/{pk}/estado/"
+
+    def _titles(self, user, **params):
+        self.client.force_login(user)
+        response = self.client.get(self.url, params)
+        self.assertEqual(response.status_code, 200, response.content)
+        return [item["title"] for item in response.json()["items"]]
+
+    def test_management_scope_shows_only_own_branch_to_a_branch_admin(self):
+        titles = self._titles(self.admin_centro, scope="administrables")
+        self.assertEqual(titles, ["Camilla electrica"])
+
+    def test_management_scope_never_leaks_another_branch(self):
+        for scope in ({}, {"scope": "administrables"}):
+            with self.subTest(scope=scope):
+                titles = self._titles(self.admin_centro, **scope)
+                self.assertNotIn("Criolipolisis", titles)
+
+    def test_operational_list_keeps_global_rows_for_a_branch_admin(self):
+        """The reservation flow needs the global machinery to stay listable."""
+        titles = self._titles(self.admin_centro)
+        self.assertIn("Bano de parafina", titles)
+        self.assertIn("Camilla electrica", titles)
+        self.assertNotIn("Criolipolisis", titles)
+
+    def test_management_scope_keeps_global_rows_for_the_admin_principal(self):
+        titles = self._titles(self.admin_general, scope="administrables")
+        self.assertIn("Bano de parafina", titles)
+        self.assertIn("Camilla electrica", titles)
+
+    def test_detail_reports_whether_the_user_can_toggle_state(self):
+        self.client.force_login(self.admin_centro)
+        response = self.client.get(self.url, {"scope": "administrables"})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIs(response.json()["canToggleState"], False)
+
+        self.client.force_login(self.admin_general)
+        response = self.client.get(self.url, {"scope": "administrables"})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIs(response.json()["canToggleState"], True)
+
+    def test_branch_admin_cannot_deactivate_even_own_branch_maquinaria(self):
+        self.client.force_login(self.admin_centro)
+        response = self.client.post(
+            self.estado_url.format(pk=self.centro_maq.pk),
+            data=json.dumps({"active": False}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403, response.content)
+        self.centro_maq.refresh_from_db()
+        self.assertTrue(self.centro_maq.activo)
+
+    def test_branch_admin_cannot_deactivate_another_branch_maquinaria(self):
+        self.client.force_login(self.admin_centro)
+        response = self.client.post(
+            self.estado_url.format(pk=self.norte_maq.pk),
+            data=json.dumps({"active": False}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 403, response.content)
+        self.norte_maq.refresh_from_db()
+        self.assertTrue(self.norte_maq.activo)
+
+    def test_admin_principal_can_deactivate(self):
+        self.client.force_login(self.admin_general)
+        response = self.client.post(
+            self.estado_url.format(pk=self.centro_maq.pk),
+            data=json.dumps({"active": False}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.centro_maq.refresh_from_db()
+        self.assertFalse(self.centro_maq.activo)
+

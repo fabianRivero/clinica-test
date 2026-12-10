@@ -456,12 +456,14 @@ function CatalogPage({
   onFormStateChange,
   renderAboveSubmit,
   renderCardExtraActions,
+  listScope,
 }: {
   catalogKey: AdminCatalogKey
   omittedFieldNames?: ReadonlySet<string>
   onFormStateChange?: (state: Record<string, AdminCatalogFormValue>) => void
   renderAboveSubmit?: (state: Record<string, AdminCatalogFormValue>) => JSX.Element | null
   renderCardExtraActions?: (item: AdminCatalogEntry) => JSX.Element | null
+  listScope?: 'administrables'
 }) {
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState<'all' | 'true' | 'false'>('all')
@@ -472,8 +474,9 @@ function CatalogPage({
       getAdminCatalogDetail(catalogKey, {
         q: debouncedQuery,
         active: activeFilter,
+        scope: listScope,
       }),
-    [catalogKey, debouncedQuery, activeFilter],
+    [catalogKey, debouncedQuery, activeFilter, listScope],
   )
   const { data, isLoading, error, reload } = useApiResource(loader)
   const { showNotification } = useNotifications()
@@ -624,13 +627,15 @@ function CatalogPage({
                       >
                         Editar
                       </button>
-                      <button
-                        className={`button button--compact ${item.active ? 'button--warning' : 'button--success'}`}
-                        type="button"
-                        onClick={() => void handleToggleItemState(item)}
-                      >
-                        {item.active ? 'Desactivar' : 'Activar'}
-                      </button>
+                      {data.canToggleState === false ? null : (
+                        <button
+                          className={`button button--compact ${item.active ? 'button--warning' : 'button--success'}`}
+                          type="button"
+                          onClick={() => void handleToggleItemState(item)}
+                        >
+                          {item.active ? 'Desactivar' : 'Activar'}
+                        </button>
+                      )}
                       {renderCardExtraActions ? renderCardExtraActions(item) : null}
                     </div>
                   </article>
@@ -733,7 +738,10 @@ export function AdminSeccionesFichaCatalogPage() {
 }
 
 export function AdminMaquinariaCatalogPage() {
-  return <CatalogPage catalogKey="maquinaria" />
+  // `administrables` restricts the list to the rows this user can manage:
+  // a branch admin sees only the machinery of their own branch (the global
+  // rows belong to the admin principal).
+  return <CatalogPage catalogKey="maquinaria" listScope="administrables" />
 }
 
 /**

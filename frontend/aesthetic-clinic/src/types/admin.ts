@@ -885,6 +885,12 @@ export type AdminCatalogDetailResponse = {
   metrics: AdminMetric[]
   fields: AdminCatalogFieldDefinition[]
   items: AdminCatalogEntry[]
+  /**
+   * Whether the current user may soft-delete (desactivar) a row of this
+   * catalog. The backend owns this: only the admin principal can, so the
+   * catalog page hides the toggle instead of letting the admin hit a 403.
+   */
+  canToggleState?: boolean
 }
 
 export type AdminCatalogMutationResponse = {
