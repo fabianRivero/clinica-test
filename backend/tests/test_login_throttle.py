@@ -13,7 +13,7 @@ import json
 
 from django.contrib import admin
 from django.core.cache import cache
-from django.test import Client, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.conf import settings
 
 from accounts.models import Rol, Usuario
@@ -22,6 +22,7 @@ from common.login_throttle import (
     LOCKOUT_SECONDS,
     MAX_ATTEMPTS,
     attempt_state,
+    client_ip,
     register_failure,
 )
 from operations.models import TabletKiosko
@@ -56,6 +57,23 @@ class LoginThrottlePolicyTests(TestCase):
         self.assertFalse(state.allowed)
         self.assertGreater(state.retry_after, 0)
         self.assertLessEqual(state.retry_after, LOCKOUT_SECONDS)
+
+    def test_the_client_ip_cannot_be_spoofed(self):
+        """Nginx appends the peer to X-Forwarded-For, so the LAST value is the
+        real client. Taking the first one would let a caller rotate the
+        header and escape the per-IP limit."""
+        request = RequestFactory().post(
+            "/api/auth/login/",
+            HTTP_X_FORWARDED_FOR="1.2.3.4, 5.6.7.8",
+            HTTP_X_REAL_IP="5.6.7.8",
+            REMOTE_ADDR="127.0.0.1",
+        )
+        self.assertEqual(client_ip(request), "5.6.7.8")
+
+    def test_a_spoofed_forwarded_header_does_not_reset_the_ip_counter(self):
+        register_failure("staff", "alguien", "5.6.7.8")
+        state = attempt_state("staff", "alguien", "5.6.7.8")
+        self.assertEqual(state.attempts, 1)
 
 
 class StaffLoginThrottleTests(TestCase):

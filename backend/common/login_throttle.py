@@ -42,15 +42,25 @@ class LoginAttemptState:
 
 
 def client_ip(request) -> str:
-    """Best-effort client IP, honouring the reverse proxy header."""
+    """Best-effort client IP, not spoofable by the caller.
+
+    Nginx sets ``X-Real-IP`` to the peer address and APPENDS the peer to
+    ``X-Forwarded-For`` (``$proxy_add_x_forwarded_for``), so the LAST value
+    of that header is the real client. Taking the FIRST one would let any
+    caller send its own ``X-Forwarded-For`` and get a fresh counter on
+    every request, which would defeat the per-IP limit entirely.
+    """
     if request is None:
         return ""
+    real_ip = request.META.get("HTTP_X_REAL_IP")
+    if real_ip:
+        return real_ip.strip()
     forwarded = request.META.get("HTTP_X_FORWARDED_FOR")
     if forwarded:
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
-    return request.META.get("REMOTE_ADDR") or ""
+        last = forwarded.split(",")[-1].strip()
+        if last:
+            return last
+    return (request.META.get("REMOTE_ADDR") or "").strip()
 
 
 def _keys(scope: str, identifier: str, ip: str) -> list[str]:
