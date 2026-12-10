@@ -2131,6 +2131,29 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
         else:
             queryset = Maquinaria.objects.none()
 
+        # The sucursal picker exposes branch NAMES instead of raw ids, and
+        # only offers the branches this user can actually assign:
+        # - admin_principal: any branch, plus the empty option (global row).
+        # - admin_sucursal: only their own branch; they can neither reach
+        #   another branch nor create global rows, so offering those choices
+        #   would only produce a 400 on submit.
+        # Branches that were deactivated stay in the list (marked as such) so
+        # editing a row that points to one never silently clears it.
+        es_admin_sucursal = bool(
+            user is not None and getattr(user, "es_admin_sucursal", False)
+        )
+        sucursal_allow_empty = not es_admin_sucursal
+        sucursal_hint = "Vacio = recurso global (solo admin principal)."
+        if es_admin_sucursal:
+            sucursales = Sucursal.objects.filter(pk=getattr(user, "sucursal_id", None))
+            sucursal_hint = "Solo puedes asignar maquinaria a tu sucursal."
+        else:
+            sucursales = Sucursal.objects.all()
+        sucursal_options = [
+            _catalog_option(s.pk, s.nombre, secondary_label="" if s.activa else "Inactiva")
+            for s in sucursales.order_by("nombre")
+        ]
+
         items = [
             _catalog_entry(
                 item_id=m.pk,
@@ -2188,14 +2211,12 @@ def _catalog_page_data(catalog_key, q="", active="all", request=None, **filters)
                 _catalog_field(
                     "sucursalId",
                     "Sucursal",
-                    "number",
-                    required=False,
-                    allow_empty=True,
-                    options=[
-                        _catalog_option(s.pk, s.nombre)
-                        for s in Sucursal.objects.filter(activa=True).order_by("nombre")
-                    ],
-                    hint="Vacio = recurso global (solo admin principal).",
+                    "select",
+                    required=not sucursal_allow_empty,
+                    value_type="number",
+                    allow_empty=sucursal_allow_empty,
+                    options=sucursal_options,
+                    hint=sucursal_hint,
                 ),
                 _catalog_field(
                     "activo",
